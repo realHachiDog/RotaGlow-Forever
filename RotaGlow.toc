@@ -1,0 +1,10 @@
+## Interface: 16001
+## AllowLoadGameType: camelot
+## Title: RotaGlow
+## Notes: Zero-library modular rotation helper & GPU-accelerated glow engine for WoW: Forever.
+## Author: Voyager / old guys
+## Version: 0.1.0
+## SavedVariables: RotaGlowDB
+## DefaultState: enabled
+
+Core\Init.lua

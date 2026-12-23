@@ -1,0 +1,18 @@
+package-as: RotaGlow
+
+enable-nolib-creation: no
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+ignore:
+  - .git
+  - .gitignore
+  - .github
+  - .agents
+  - .vscode
+  - README.md
+  - CHANGELOG.md
+  - LICENSE
+  - z_asset
