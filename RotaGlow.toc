@@ -2,9 +2,14 @@
 ## AllowLoadGameType: camelot
 ## Title: RotaGlow
 ## Notes: Zero-library modular rotation helper & GPU-accelerated glow engine for WoW: Forever.
-## Author: Voyager / old guys
+## Author: Hachi
 ## Version: 0.1.0
+## OptionalDeps: ElvUI, Bartender4, Dominos, ButtonForge, SVUI_ActionBars, SyncUI, LUI, DiabolicUI, AzeriteUI, KkthnxUI, Neuron
 ## SavedVariables: RotaGlowDB
 ## DefaultState: enabled
 
 Core\Init.lua
+Core\ActionBars.lua
+Core\GlowEngine.lua
+Core\CombatEngine.lua
+Core\Options.lua

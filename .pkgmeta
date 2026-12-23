@@ -1,5 +1,9 @@
 package-as: RotaGlow
 
+move-folders:
+  RotaGlow/RotaGlow_Warlock: RotaGlow_Warlock
+  RotaGlow/RotaGlow_Warrior: RotaGlow_Warrior
+
 enable-nolib-creation: no
 
 manual-changelog:
