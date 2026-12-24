@@ -12,4 +12,5 @@ Core\Init.lua
 Core\ActionBars.lua
 Core\GlowEngine.lua
 Core\CombatEngine.lua
+Core\CustomSandbox.lua
 Core\Options.lua

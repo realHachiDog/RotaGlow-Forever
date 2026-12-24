@@ -1,6 +1,13 @@
 package-as: RotaGlow
 
 move-folders:
+  RotaGlow/RotaGlow_Druid: RotaGlow_Druid
+  RotaGlow/RotaGlow_Hunter: RotaGlow_Hunter
+  RotaGlow/RotaGlow_Mage: RotaGlow_Mage
+  RotaGlow/RotaGlow_Paladin: RotaGlow_Paladin
+  RotaGlow/RotaGlow_Priest: RotaGlow_Priest
+  RotaGlow/RotaGlow_Rogue: RotaGlow_Rogue
+  RotaGlow/RotaGlow_Shaman: RotaGlow_Shaman
   RotaGlow/RotaGlow_Warlock: RotaGlow_Warlock
   RotaGlow/RotaGlow_Warrior: RotaGlow_Warrior
 

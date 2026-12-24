@@ -28,7 +28,7 @@ Instead of shipping multi-expansion frameworks, heavy external libraries, or mas
 
 ## Status
 
-**Alpha (`v0.1.0`)** — Core engine, Blizzard Options panel, and initial `LoadOnDemand` class modules (`RotaGlow_Warlock`, `RotaGlow_Warrior`) are implemented and ready for live testing.
+**Alpha (`v0.1.0`)** — Core engine, Blizzard Options panel, sandboxed Custom Rotation Editor (`RG1:` Import/Export), and all **9 `LoadOnDemand` class modules** (`Druid`, `Hunter`, `Mage`, `Paladin`, `Priest`, `Rogue`, `Shaman`, `Warlock`, `Warrior`) are implemented and ready for live testing.
 
 ## Slash Commands
 
@@ -48,6 +48,7 @@ Instead of shipping multi-expansion frameworks, heavy external libraries, or mas
 | `/rg range on\|off` | Toggle Out-of-Range Indicator |
 | `/rg target on\|off` | Toggle Only Show With Enemy Target |
 | `/rg secondary on\|off` | Toggle Cooldown / Defensive / Interrupt highlights |
+| `/rg custom` | Open the sandboxed Custom Rotation Editor (`RG1:` Import/Export) |
 | `/rg preview` | Preview current style on up to 5 visible bar buttons for 5s |
 | `/rg debug` | Print module, spellbook, bar cache, aura, and weapon imbue diagnostics |
 

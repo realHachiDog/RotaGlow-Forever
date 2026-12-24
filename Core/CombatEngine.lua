@@ -419,6 +419,18 @@ ctx.IsTotemActive           = MakeCtxFn(function(spellId) return RG:IsTotemActiv
 ctx.HasSpell                = MakeCtxFn(function(spellId) return RG:HasSpellOnBars(spellId) end)
 ctx.IsSecret                = MakeCtxFn(function(v) return IsSecretValue(v) end)
 ctx.issecretvalue           = ctx.IsSecret
+ctx.GetShapeshiftForm       = MakeCtxFn(function() return (GetShapeshiftForm and GetShapeshiftForm()) or 0 end)
+ctx.IsStealthed             = MakeCtxFn(function() return (IsStealthed and IsStealthed()) and true or false end)
+ctx.HealthPercent           = MakeCtxFn(function(unit)
+    local u = unit or "player"
+    if not (UnitHealth and UnitHealthMax) then return 100 end
+    local okH, hp = pcall(UnitHealth, u)
+    local okM, mx = pcall(UnitHealthMax, u)
+    if not okH or not okM or IsSecretValue(hp) or IsSecretValue(mx) or type(hp) ~= "number" or type(mx) ~= "number" or mx <= 0 then
+        return 100
+    end
+    return (hp / mx) * 100
+end)
 ctx.GlowCooldown            = MakeCtxFn(function(spellId, enable) AddSecondary("cooldown", spellId, enable) end)
 ctx.GlowDefensive           = MakeCtxFn(function(spellId, enable) AddSecondary("defensive", spellId, enable) end)
 ctx.GlowDefensiveHPMidnight = ctx.GlowDefensive
@@ -428,7 +440,10 @@ RG.FormulaContext = ctx
 local lastErrorAt = 0
 function RG:EvaluateRotation()
     local cfg = RG:EnsureDB()
-    if not cfg.enabled or not self.activeClass then
+    local cf = self.activeClassFile or RG.GetPlayerClassFile()
+    local specIdx, _, specFn = self:GetActiveSpecInfo()
+    local customFn = RG.GetActiveCustomRotation and RG:GetActiveCustomRotation(cf, specIdx) or nil
+    if not cfg.enabled or (not customFn and not self.activeClass) then
         if self.ClearRotationGlows then self:ClearRotationGlows() end
         if self.ClearSecondaryGlows then self:ClearSecondaryGlows() end
         return
@@ -439,11 +454,11 @@ function RG:EvaluateRotation()
         return
     end
 
-    local _, _, specFn = self:GetActiveSpecInfo()
-    if type(specFn) ~= "function" then return end
+    local activeFn = customFn or specFn
+    if type(activeFn) ~= "function" then return end
 
     WipeTable(pendingSecondary)
-    local ok, nextSpellId = pcall(specFn, ctx)
+    local ok, nextSpellId = pcall(activeFn, ctx)
     if not ok then
         local now = GetTime()
         if (now - lastErrorAt) > 10 then

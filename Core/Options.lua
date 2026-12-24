@@ -154,9 +154,11 @@ function RG:RefreshOptionsPanel()
 
     if optionsPanel.statusText then
         local cf = RG.GetPlayerClassFile() or "?"
-        local _, specName = RG:GetActiveSpecInfo()
+        local specIdx, specName = RG:GetActiveSpecInfo()
+        local isCustom = RG.GetActiveCustomRotation and (RG:GetActiveCustomRotation(cf, specIdx) ~= nil)
+        local customTag = isCustom and "  |cffFFD933[Custom Active]|r" or ""
         local modLabel = RG.activeClass and ("|cff38D975Loaded: " .. cf .. " / " .. specName .. "|r") or ("|cffF56565No class module for " .. cf .. "|r")
-        optionsPanel.statusText:SetText("Status: " .. modLabel .. "  |cff94A3B8• Zero external libraries|r")
+        optionsPanel.statusText:SetText("Status: " .. modLabel .. customTag .. "  |cff94A3B8• Zero external libraries|r")
     end
 
     if optionsPanel.checkboxes then
@@ -445,7 +447,7 @@ function RG:RegisterOptionsPanel()
 
     -- Bottom action buttons
     local resetBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    resetBtn:SetSize(160, 24); resetBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -514)
+    resetBtn:SetSize(150, 24); resetBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -514)
     resetBtn:SetText("Reset to Defaults")
     resetBtn:SetScript("OnClick", function()
         local cfg = RG:EnsureDB()
@@ -458,9 +460,16 @@ function RG:RegisterOptionsPanel()
     end)
 
     local previewBarsBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    previewBarsBtn:SetSize(160, 24); previewBarsBtn:SetPoint("LEFT", resetBtn, "RIGHT", 12, 0)
+    previewBarsBtn:SetSize(150, 24); previewBarsBtn:SetPoint("LEFT", resetBtn, "RIGHT", 10, 0)
     previewBarsBtn:SetText("Preview on Bars (5s)")
     previewBarsBtn:SetScript("OnClick", function() RG:TriggerBarPreview() end)
+
+    local customBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    customBtn:SetSize(180, 24); customBtn:SetPoint("LEFT", previewBarsBtn, "RIGHT", 10, 0)
+    customBtn:SetText("Custom Rotation Editor...")
+    customBtn:SetScript("OnClick", function()
+        if RG.OpenCustomEditor then RG:OpenCustomEditor() end
+    end)
 
     panel:SetScript("OnShow", function() RG:RefreshOptionsPanel() end)
     panel:SetScript("OnHide", function()

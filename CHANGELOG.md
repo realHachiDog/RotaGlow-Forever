@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Phase 3 — Sandboxed Custom Rotation Editor & Import/Export (`Core\CustomSandbox.lua`):**
+  - Added strict whitelist Lua 5.1 sandbox (no `_G`, no unsafe WoW APIs) supporting both `ctx.Method()` and MaxDps-style `MaxDps.Method()` rotation formulas.
+  - Added `/rg custom` (and `Custom Rotation Editor...` button in Options) with scrollable multiline editor, `Save & Apply`, `Template`, `Use Built-In`, live compile validation, and pure-Lua `RG1:...` checksummed Import/Export modal.
+  - Added `ctx.GetShapeshiftForm()`, `ctx.IsStealthed()`, and `ctx.HealthPercent(unit)` helpers to `Core\CombatEngine.lua`.
+- **Phase 4 — All 9 `LoadOnDemand` WoW: Forever Class Modules:**
+  - Added `RotaGlow_Druid`, `RotaGlow_Hunter`, `RotaGlow_Mage`, `RotaGlow_Paladin`, `RotaGlow_Priest`, `RotaGlow_Rogue`, and `RotaGlow_Shaman` (joining `RotaGlow_Warlock` and `RotaGlow_Warrior`), each carrying only its own Forever spell durations and clean 3-spec priorities.
+  - Updated `.pkgmeta` `move-folders:` for all 9 `LoadOnDemand` modules.
 - Switched license to **Copyright (c) 2026 Hachi (realHachiDog). All Rights Reserved.**
 - Implemented **Core Engine** (`Core\Init.lua`, `Core\ActionBars.lua`, `Core\GlowEngine.lua`, `Core\CombatEngine.lua`, `Core\Options.lua`) — pure Lua 5.1, zero external libraries:
   - Universal cached Action Bar & SpellBook scanner supporting Blizzard UI, ElvUI, Bartender4, Dominos, ButtonForge, SVUI_ActionBars, SyncUI, LUI, DiabolicUI, AzeriteUI, Neuron, KkthnxUI, and any `LibActionButton-1.0*` addon via passive runtime discovery (no bundled libraries), plus `RotaGlowAPI:RegisterActionButton(btn)`.

@@ -451,6 +451,8 @@ local function HandleSlash(msg)
         else
             RG.Print("Usage: /rg secondary on|off")
         end
+    elseif cmd == "custom" or cmd == "editor" then
+        if RG.OpenCustomEditor then RG:OpenCustomEditor() end
     elseif cmd == "preview" then
         if RG.TriggerBarPreview then RG:TriggerBarPreview() end
     elseif cmd == "options" or cmd == "config" then
@@ -465,10 +467,12 @@ local function HandleSlash(msg)
         if RG.DebugCombat then RG:DebugCombat() end
     else
         local cf = RG.GetPlayerClassFile() or "?"
-        local _, specName = RG:GetActiveSpecInfo()
-        local modTxt = RG.activeClass and ("|cff38D975" .. cf .. "/" .. specName .. "|r") or ("|cffF56565no module (" .. cf .. ")|r")
+        local specIdx, specName = RG:GetActiveSpecInfo()
+        local isCustom = RG.GetActiveCustomRotation and (RG:GetActiveCustomRotation(cf, specIdx) ~= nil)
+        local customTag = isCustom and " |cffFFD933[Custom]|r" or ""
+        local modTxt = RG.activeClass and ("|cff38D975" .. cf .. "/" .. specName .. "|r" .. customTag) or ("|cffF56565no module (" .. cf .. ")|r" .. customTag)
         RG.Print(string.format("v%s | %s | Module: %s | Style: %s | Color: %s | Scale: %.2fx | Tick: %.2fs", RG.version, OnOffFlag(cfg.enabled), modTxt, cfg.style, cfg.colorMode, cfg.scale, cfg.interval))
-        RG.Print("Commands: /rg on|off | style <name> | color smart|class | scale <0.8-2.0> | interval <0.05-0.50> | flash | shimmer | buffs | weapon | range | target | secondary | preview | debug | options")
+        RG.Print("Commands: /rg on|off | style <name> | color smart|class | scale <0.8-2.0> | interval <0.05-0.50> | flash | shimmer | buffs | weapon | range | target | secondary | custom | preview | debug | options")
     end
 end
 

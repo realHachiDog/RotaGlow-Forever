@@ -1,0 +1,10 @@
+## Interface: 16001
+## AllowLoadGameType: camelot
+## Title: RotaGlow: Hunter
+## Notes: Lightweight LoadOnDemand Hunter rotation module for RotaGlow (WoW: Forever).
+## Author: Hachi
+## Version: 0.1.0
+## Dependencies: RotaGlow
+## LoadOnDemand: 1
+
+Hunter.lua
