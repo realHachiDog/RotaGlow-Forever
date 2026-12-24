@@ -11,6 +11,10 @@ local GetSpellNameSafe   = RG.GetSpellNameSafe
 local NormalizeSpellName = RG.NormalizeSpellName
 local WipeTable          = RG.WipeTable
 
+local legacyGetNumSpellTabs  = rawget(_G, "GetNumSpellTabs")
+local legacyGetSpellTabInfo  = rawget(_G, "GetSpellTabInfo")
+local legacyGetSpellBookItem = rawget(_G, "GetSpellBookItemInfo")
+
 local BLIZZ_BAR_PREFIXES = {
     "ActionButton",
     "MultiBarBottomLeftButton",
@@ -254,14 +258,14 @@ function RG:RebuildSpellBookCache()
             end
             lineIdx = lineIdx + 1
         end
-    elseif GetNumSpellTabs and GetSpellTabInfo and GetSpellBookItemInfo then
-        local okN, numTabs = pcall(GetNumSpellTabs)
+    elseif type(legacyGetNumSpellTabs) == "function" and type(legacyGetSpellTabInfo) == "function" and type(legacyGetSpellBookItem) == "function" then
+        local okN, numTabs = pcall(legacyGetNumSpellTabs)
         if okN and type(numTabs) == "number" then
             for t = 1, numTabs do
-                local okT, _, _, offset, count = pcall(GetSpellTabInfo, t)
+                local okT, _, _, offset, count = pcall(legacyGetSpellTabInfo, t)
                 if okT and offset and count then
                     for slot = offset + 1, offset + count do
-                        local okI, itemType, sid = pcall(GetSpellBookItemInfo, slot, "spell")
+                        local okI, itemType, sid = pcall(legacyGetSpellBookItem, slot, "spell")
                         if okI and itemType == "SPELL" and type(sid) == "number" then
                             self.knownSpellIds[sid] = true
                             local key = NormalizeSpellName(GetSpellNameSafe(sid))
@@ -305,6 +309,13 @@ function RG:ResolveHighestRank(spellId)
     end
     if C_SpellBook and C_SpellBook.IsSpellKnown then
         local ok, res = pcall(C_SpellBook.IsSpellKnown, spellId)
+        if ok and not IsSecretValue(res) and res == true then
+            return spellId
+        end
+    end
+    if C_SpellBook and C_SpellBook.IsSpellInSpellBook then
+        local bank = (Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player) or 0
+        local ok, res = pcall(C_SpellBook.IsSpellInSpellBook, spellId, bank)
         if ok and not IsSecretValue(res) and res == true then
             return spellId
         end

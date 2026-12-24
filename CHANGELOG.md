@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Ketho WoW API (`ketho.wow-api-0.22.3` / LuaLS 3.19.4) Compliance & API Hardening:**
+  - Cleared all **67** LuaLS diagnostics to **0 errors / 0 warnings** across all 23 `.lua` files (`info.linkedSpellID` typo removed in `Core\CombatEngine.lua`, weak-keyed `texAlphaMult` table replacing `Texture._rgAlphaMult` field injection in `Core\GlowEngine.lua`, `rawget` guards for legacy fallbacks in `Core\ActionBars.lua` & `Core\Options.lua`, non-nil frame inference in `Core\HudFrame.lua`).
+  - Added `pcall`-guarded event registration for `PLAYER_SPECIALIZATION_CHANGED`, `CHARACTER_POINTS_CHANGED`, `PLAYER_TALENT_UPDATE`, and `UNIT_SPELLCAST_SENT`, added `C_SpellBook.IsSpellInSpellBook` fallback in `Core\ActionBars.lua`, and added `auraInstanceID` fallback for `UnitAura` tooltips in `Core\TooltipID.lua`.
 - **Advanced Rotation Intelligence (Clean-Room, Zero Bundled Libraries):**
   - **Auto-Dispel / Purge / Spellsteal / Tranq Shot (`Core\CombatEngine.lua`, `Core\HudFrame.lua`):** Secret-safe target helpful-aura scanner flags removable `Magic`, stealable, and `Enrage` buffs (`Purge`, `Dispel Magic`, `Spellsteal`, `Devour Magic`, `Tranquilizing Shot`, `Soothe`) with Electric Cyan glow and `PURGE` HUD slot (`/rg dispels on|off`).
   - **Resource `POOL` Indicator (`Core\CombatEngine.lua`, `Core\HudFrame.lua`):** Supports `return "POOL", spellId`, `ctx.Pool(true)`, and automatic starved-in-combat pooling with an amber `POOL` overlay badge on the HUD main icon.

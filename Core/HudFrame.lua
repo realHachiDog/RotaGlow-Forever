@@ -387,12 +387,10 @@ end
 
 function RG:UpdateHudDisplay(nextSpellId, secondaryList, nextUpSpellId, afterSpellId, isPooling)
     local cfg = RG:EnsureDB()
-    if not hudFrame then
-        if not cfg.hudEnabled then return end
-        EnsureHudFrame()
-        self:RefreshHudLayout()
-    end
-    local f = hudFrame
+    if not hudFrame and not cfg.hudEnabled then return end
+    local created = (hudFrame == nil)
+    local f = EnsureHudFrame()
+    if created then self:RefreshHudLayout() end
     if not cfg.enabled or not cfg.hudEnabled then
         if f:IsShown() then
             self:HideGlow(f.mainBtn, HUD_OVERLAY_ID)

@@ -52,6 +52,7 @@ local legacyGetWeaponEnchantInfo = rawget(_G, "GetWeaponEnchantInfo")
 
 local allOverlays     = {}
 local activeMap       = {} -- [overlay] = reusable metadata table
+local texAlphaMult    = setmetatable({}, { __mode = "k" }) -- avoid injecting custom fields onto Blizzard Textures
 local lastNextButton  = nil
 local lastNextTime    = 0
 
@@ -421,8 +422,8 @@ local function CreateEdgeBorder(parent, thickness, alphaMult)
     right:SetTexture(WHITE_TEX); right:SetWidth(thickness)
     right:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, 0); right:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", 0, 0)
     if alphaMult then
-        top._rgAlphaMult = alphaMult; bot._rgAlphaMult = alphaMult
-        left._rgAlphaMult = alphaMult; right._rgAlphaMult = alphaMult
+        texAlphaMult[top] = alphaMult; texAlphaMult[bot] = alphaMult
+        texAlphaMult[left] = alphaMult; texAlphaMult[right] = alphaMult
     end
     return top, bot, left, right
 end
@@ -516,7 +517,7 @@ local function BuildRingLayer(overlay)
     local halo = f:CreateTexture(nil, "ARTWORK")
     halo:SetPoint("CENTER", f, "CENTER", 0, 0); halo:SetSize(48, 48)
     if halo.SetAtlas then halo:SetAtlas(HALO_ATLAS, false, nil, true) else halo:SetTexture(STAR_TEX) end
-    halo:SetBlendMode("ADD"); halo:SetDesaturated(true); halo._rgAlphaMult = 0.72
+    halo:SetBlendMode("ADD"); halo:SetDesaturated(true); texAlphaMult[halo] = 0.72
     local ring = f:CreateTexture(nil, "OVERLAY")
     ring:SetAllPoints(f)
     if ring.SetAtlas then ring:SetAtlas(RING_ATLAS, false, nil, true) else ring:SetTexture(BREATHING_TEX) end
@@ -559,9 +560,9 @@ local function BuildStarburstLayer(overlay)
     local f = CreateFrame("Frame", nil, overlay)
     f:SetAllPoints(overlay)
     local s1 = f:CreateTexture(nil, "OVERLAY")
-    s1:SetAllPoints(f); s1:SetTexture(STAR_TEX); s1:SetBlendMode("ADD"); s1:SetDesaturated(true); s1._rgAlphaMult = 0.85
+    s1:SetAllPoints(f); s1:SetTexture(STAR_TEX); s1:SetBlendMode("ADD"); s1:SetDesaturated(true); texAlphaMult[s1] = 0.85
     local s2 = f:CreateTexture(nil, "OVERLAY")
-    s2:SetAllPoints(f); s2:SetTexture(STAR_TEX); s2:SetBlendMode("ADD"); s2:SetDesaturated(true); s2._rgAlphaMult = 0.65
+    s2:SetAllPoints(f); s2:SetTexture(STAR_TEX); s2:SetBlendMode("ADD"); s2:SetDesaturated(true); texAlphaMult[s2] = 0.65
 
     local groups = {}
     local gRot1 = f:CreateAnimationGroup()
@@ -608,7 +609,7 @@ local function BuildShimmerLayer(overlay)
     sheen:SetTexture(STAR_TEX); sheen:SetBlendMode("ADD"); sheen:SetDesaturated(true)
     sheen:SetSize(22, 82); sheen:SetPoint("CENTER", clip, "LEFT", -18, 0)
     if sheen.SetRotation then sheen:SetRotation(-0.45) end
-    sheen._rgAlphaMult = 0.85
+    texAlphaMult[sheen] = 0.85
     local group = clip:CreateAnimationGroup()
     local sweep = nil
     if group then
@@ -654,7 +655,7 @@ local function ApplyLayerColor(layer, r, g, b, a)
             local tex = layer.parts[i]
             if tex then
                 tex:SetDesaturated(true)
-                tex:SetVertexColor(r, g, b, baseA * (tex._rgAlphaMult or 1))
+                tex:SetVertexColor(r, g, b, baseA * (texAlphaMult[tex] or 1))
             end
         end
     end

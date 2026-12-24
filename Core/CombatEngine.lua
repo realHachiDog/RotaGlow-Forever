@@ -289,7 +289,7 @@ local function ResolveViewerCooldownIDs(spellId)
                     local cid = list[j]
                     local okI, info = pcall(cv.GetCooldownViewerCooldownInfo, cid)
                     if okI and type(info) == "table" and type(cid) == "number" then
-                        local hit = (info.spellID == spellId or info.overrideSpellID == spellId or info.linkedSpellID == spellId)
+                        local hit = (info.spellID == spellId or info.overrideSpellID == spellId)
                         if (not hit) and wantedName and type(info.spellID) == "number" then
                             hit = (NormalizeSpellName(GetSpellNameSafe(info.spellID)) == wantedName)
                         end
@@ -1164,14 +1164,14 @@ ceEv:RegisterEvent("PLAYER_DEAD")
 ceEv:RegisterEvent("PLAYER_TOTEM_UPDATE")
 ceEv:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 ceEv:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
-ceEv:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
-ceEv:RegisterEvent("CHARACTER_POINTS_CHANGED")
+pcall(ceEv.RegisterEvent, ceEv, "PLAYER_SPECIALIZATION_CHANGED")
+pcall(ceEv.RegisterEvent, ceEv, "CHARACTER_POINTS_CHANGED")
+pcall(ceEv.RegisterEvent, ceEv, "PLAYER_TALENT_UPDATE")
+pcall(ceEv.RegisterEvent, ceEv, "UNIT_SPELLCAST_SENT")
 ceEv:RegisterEvent("UI_ERROR_MESSAGE")
 if ceEv.RegisterUnitEvent then
-    ceEv:RegisterUnitEvent("UNIT_SPELLCAST_SENT", "player")
     ceEv:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 else
-    ceEv:RegisterEvent("UNIT_SPELLCAST_SENT")
     ceEv:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 end
 if type(legacyCombatLogGetInfo) == "function" then
@@ -1293,7 +1293,7 @@ ceEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if type(arg1) == "string" then enemyPlates[arg1] = true end
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
         if type(arg1) == "string" then enemyPlates[arg1] = nil end
-    elseif event == "PLAYER_SPECIALIZATION_CHANGED" or event == "CHARACTER_POINTS_CHANGED" then
+    elseif event == "PLAYER_SPECIALIZATION_CHANGED" or event == "CHARACTER_POINTS_CHANGED" or event == "PLAYER_TALENT_UPDATE" then
         RG:GetActiveSpecInfo()
         if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
         RG:EvaluateRotation()

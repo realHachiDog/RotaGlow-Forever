@@ -55,8 +55,17 @@ function RG:InitTooltipID()
         end
         if tdt.UnitAura ~= nil then
             TooltipDataProcessor.AddTooltipPostCall(tdt.UnitAura, function(tooltip, data)
-                if type(data) == "table" and data.id then
+                if type(data) ~= "table" then return end
+                if data.id then
                     AddIdLine(tooltip, "Aura Spell ID", data.id)
+                elseif data.auraInstanceID and C_UnitAuras and C_UnitAuras.GetAuraDataByAuraInstanceID and tooltip and tooltip.GetUnit then
+                    local okU, _, unit = pcall(tooltip.GetUnit, tooltip)
+                    if okU and not IsSecretValue(unit) and type(unit) == "string" then
+                        local okA, aura = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, unit, data.auraInstanceID)
+                        if okA and not IsSecretValue(aura) and type(aura) == "table" and not IsSecretValue(aura.spellId) and aura.spellId then
+                            AddIdLine(tooltip, "Aura Spell ID", aura.spellId)
+                        end
+                    end
                 end
             end)
         end

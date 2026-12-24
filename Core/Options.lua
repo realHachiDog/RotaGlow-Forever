@@ -147,7 +147,8 @@ local function OpenSmartColorPicker(colorKey)
             cancelFunc = function() applyColor(prevR, prevG, prevB) end,
         })
     else
-        ColorPickerFrame:SetColorRGB(prevR, prevG, prevB)
+        local setRGB = rawget(ColorPickerFrame, "SetColorRGB")
+        if type(setRGB) == "function" then setRGB(ColorPickerFrame, prevR, prevG, prevB) end
         ColorPickerFrame.hasOpacity = false
         ColorPickerFrame.previousValues = { prevR, prevG, prevB }
         ColorPickerFrame.func = function() local r, g, b = ColorPickerFrame:GetColorRGB(); applyColor(r, g, b) end
@@ -301,11 +302,12 @@ local function CreateStyledSlider(parent, x, y, width, minV, maxV, stepV)
 end
 
 function RG:OpenOptionsPanel()
+    local legacyOpen = rawget(_G, "InterfaceOptionsFrame_OpenToCategory")
     if _G.Settings and _G.Settings.OpenToCategory and blizzCategoryID then
         pcall(_G.Settings.OpenToCategory, blizzCategoryID)
-    elseif _G.InterfaceOptionsFrame_OpenToCategory and optionsPanel then
-        pcall(_G.InterfaceOptionsFrame_OpenToCategory, optionsPanel)
-        pcall(_G.InterfaceOptionsFrame_OpenToCategory, optionsPanel)
+    elseif type(legacyOpen) == "function" and optionsPanel then
+        pcall(legacyOpen, optionsPanel)
+        pcall(legacyOpen, optionsPanel)
     end
 end
 
@@ -783,7 +785,10 @@ function RG:RegisterOptionsPanel()
         category.ID = "RotaGlow"
         _G.Settings.RegisterAddOnCategory(category)
         blizzCategoryID = category:GetID()
-    elseif _G.InterfaceOptions_AddCategory then
-        _G.InterfaceOptions_AddCategory(panel)
+    else
+        local legacyAdd = rawget(_G, "InterfaceOptions_AddCategory")
+        if type(legacyAdd) == "function" then
+            legacyAdd(panel)
+        end
     end
 end
