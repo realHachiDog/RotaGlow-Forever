@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Phase 5 — Deep Self-Audit & Polish:**
+  - Pre-built O(1) rank-agnostic class lookup tables (`durationByName`, `dotByName`, `shortBuffByName`, `playerScopedByName`) on module load so every Classic/Forever spell rank resolves durations, DoT colors, and stacks accurately without scanning tables.
+  - Added cached macro body token matching (`GetButtonsMatchingTokens`) in `Core\ActionBars.lua` so `/use Spellstone` / `/use Instant Poison` macros receive orange Weapon Buff reminders.
+  - Updated `IsOverlayOutOfRange` to resolve highest known spell rank before calling `C_Spell.IsSpellInRange`, and replaced nested ternary expression in `UpdateMissingBuffGlows` with explicit branching.
+  - Added live `aura.applications` stack reading out of combat, cast-fallback stack tracking for `shortBuffs` (e.g. Arcane Blast / Hot Streak / Maelstrom Weapon), immediate dead-target timer cleanup, and post-combat stale timer pruning (`> 60s`) in `Core\CombatEngine.lua`.
 - **Phase 3 — Sandboxed Custom Rotation Editor & Import/Export (`Core\CustomSandbox.lua`):**
   - Added strict whitelist Lua 5.1 sandbox (no `_G`, no unsafe WoW APIs) supporting both `ctx.Method()` and MaxDps-style `MaxDps.Method()` rotation formulas.
   - Added `/rg custom` (and `Custom Rotation Editor...` button in Options) with scrollable multiline editor, `Save & Apply`, `Template`, `Use Built-In`, live compile validation, and pure-Lua `RG1:...` checksummed Import/Export modal.

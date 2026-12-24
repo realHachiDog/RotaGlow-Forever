@@ -39,6 +39,7 @@ RG.buttonsBySpellId   = {} -- [spellId] = { btn1, ... }
 RG.buttonsBySpellName = {} -- [normName] = { btn1, ... }
 RG.buttonsByItemId    = {} -- [itemId] = { btn1, ... }
 RG.spellIdByButton    = {} -- [btn] = spellId
+RG.macroTextByButton  = {} -- [btn] = lowercased macro name + body
 
 local knownButtonsDirty = true
 local barCacheDirty     = true
@@ -333,6 +334,7 @@ function RG:RebuildActionBarCache(force)
     WipeTable(self.buttonsBySpellName)
     WipeTable(self.buttonsByItemId)
     WipeTable(self.spellIdByButton)
+    WipeTable(self.macroTextByButton)
 
     local btns = self:GetKnownActionButtons(force)
     local seen = {}
@@ -367,13 +369,25 @@ function RG:RebuildActionBarCache(force)
     end
 
     local function recordMacro(btn, macroRef)
-        if not macroRef or not GetMacroSpell then return end
-        local okM, mSpell = pcall(GetMacroSpell, macroRef)
-        if okM and not IsSecretValue(mSpell) then
-            if type(mSpell) == "number" then
-                recordSpell(btn, mSpell, nil)
-            elseif type(mSpell) == "string" and mSpell ~= "" then
-                recordSpell(btn, nil, mSpell)
+        if not macroRef then return end
+        if GetMacroSpell then
+            local okM, mSpell = pcall(GetMacroSpell, macroRef)
+            if okM and not IsSecretValue(mSpell) then
+                if type(mSpell) == "number" then
+                    recordSpell(btn, mSpell, nil)
+                elseif type(mSpell) == "string" and mSpell ~= "" then
+                    recordSpell(btn, nil, mSpell)
+                end
+            end
+        end
+        if GetMacroInfo then
+            local okI, mName, _, mBody = pcall(GetMacroInfo, macroRef)
+            if okI then
+                local partA = (not IsSecretValue(mName) and type(mName) == "string") and mName or ""
+                local partB = (not IsSecretValue(mBody) and type(mBody) == "string") and mBody or ""
+                if partA ~= "" or partB ~= "" then
+                    self.macroTextByButton[btn] = string.lower(partA .. " " .. partB)
+                end
             end
         end
     end
@@ -490,6 +504,24 @@ end
 function RG:HasSpellOnBars(spellId)
     local btns = self:GetButtonsForSpell(spellId)
     return btns and #btns > 0
+end
+
+function RG:GetButtonsMatchingTokens(tokens, ignoreCreate)
+    if type(tokens) ~= "table" or #tokens == 0 then return emptyList end
+    if barCacheDirty then self:RebuildActionBarCache() end
+    local out = nil
+    for btn, text in pairs(self.macroTextByButton) do
+        if (not ignoreCreate) or not string.find(text, "create ", 1, true) then
+            for i = 1, #tokens do
+                if string.find(text, tokens[i], 1, true) then
+                    if not out then out = {} end
+                    out[#out + 1] = btn
+                    break
+                end
+            end
+        end
+    end
+    return out or emptyList
 end
 
 function RG:CollectPreviewButtons(maxCount)

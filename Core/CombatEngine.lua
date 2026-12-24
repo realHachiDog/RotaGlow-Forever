@@ -89,6 +89,9 @@ local function IsPlayerScopedSpell(spellId)
     local mod = RG.activeClass
     if mod and mod.playerScoped and mod.playerScoped[spellId] then return true end
     if mod and mod.shortBuffs and mod.shortBuffs[spellId] then return true end
+    local key = NormalizeSpellName(GetSpellNameSafe(spellId))
+    if key and RG.playerScopedByName and RG.playerScopedByName[key] then return true end
+    if key and RG.shortBuffByName and RG.shortBuffByName[key] then return true end
     if C_Spell and C_Spell.IsSpellHelpful then
         local ok, res = pcall(C_Spell.IsSpellHelpful, spellId)
         if ok and not IsSecretValue(res) and res == true then return true end
@@ -102,12 +105,8 @@ local function GetClassSpellDuration(spellId)
     if mod.durations and mod.durations[spellId] then return mod.durations[spellId] end
     if mod.shortBuffs and mod.shortBuffs[spellId] then return mod.shortBuffs[spellId] end
     local key = NormalizeSpellName(GetSpellNameSafe(spellId))
-    if key and mod.durations then
-        for id, dur in pairs(mod.durations) do
-            if NormalizeSpellName(GetSpellNameSafe(id)) == key then
-                return dur
-            end
-        end
+    if key and RG.durationByName and RG.durationByName[key] then
+        return RG.durationByName[key]
     end
     return IsPlayerScopedSpell(spellId) and 60 or 9
 end
@@ -299,10 +298,42 @@ function RG:GetPower(resource, isPercent)
     return (cur / maxVal) * 100
 end
 
+local function ReadLiveAuraStacks(unit, spellId)
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
+    local wantedKey = NormalizeSpellName(GetSpellNameSafe(spellId))
+    local filter = (unit == "player") and "HELPFUL" or "HARMFUL|PLAYER"
+    for i = 1, 40 do
+        local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
+        if not ok or not aura then break end
+        if not IsSecretValue(aura) and type(aura) == "table" then
+            if not IsSecretValue(aura.spellId) and not IsSecretValue(aura.name) then
+                local hit = (aura.spellId == spellId)
+                if (not hit) and wantedKey and type(aura.name) == "string" and NormalizeSpellName(aura.name) == wantedKey then
+                    hit = true
+                end
+                if hit then
+                    local apps = aura.applications
+                    if not IsSecretValue(apps) and type(apps) == "number" then
+                        return (apps > 0) and apps or 1
+                    end
+                    return 1
+                end
+            end
+        end
+    end
+    return nil
+end
+
 function RG:GetStacks(unit, spellId)
     if type(spellId) ~= "number" then return 0 end
+    local targetUnit = (unit == "player" or IsPlayerScopedSpell(spellId)) and "player" or "target"
+    local inCombat = (UnitAffectingCombat and UnitAffectingCombat("player")) or false
+    if not inCombat then
+        local liveStacks = ReadLiveAuraStacks(targetUnit, spellId)
+        if liveStacks ~= nil then return liveStacks end
+    end
     local key = NormalizeSpellName(GetSpellNameSafe(spellId))
-    local uKey = (unit == "player" or IsPlayerScopedSpell(spellId)) and "player" or GetSafeTargetKey()
+    local uKey = (targetUnit == "player") and "player" or GetSafeTargetKey()
     if uKey and key and trackedStacks[uKey] and trackedStacks[uKey][key] then
         local st = trackedStacks[uKey][key]
         if (GetTime() - st.last) <= GetClassSpellDuration(spellId) then
@@ -449,6 +480,10 @@ function RG:EvaluateRotation()
         return
     end
     if not ShouldEvaluateRotation() then
+        if not IsTargetAliveEnemy() then
+            if trackedExpiry["target"] then WipeTable(trackedExpiry["target"]) end
+            if trackedStacks["target"] then WipeTable(trackedStacks["target"]) end
+        end
         if self.ClearRotationGlows then self:ClearRotationGlows() end
         if self.ClearSecondaryGlows then self:ClearSecondaryGlows() end
         return
@@ -549,7 +584,10 @@ ceEv:SetScript("OnEvent", function(_, event, arg1, _, arg3)
                 if not tbl then tbl = {}; trackedExpiry[uKey] = tbl end
                 tbl[key] = now + dur
 
-                if RG.activeClass and RG.activeClass.dots and RG.activeClass.dots[arg3] then
+                local trackStack = (RG.activeClass and RG.activeClass.dots and RG.activeClass.dots[arg3])
+                    or (RG.dotByName and RG.dotByName[key])
+                    or (RG.shortBuffByName and RG.shortBuffByName[key])
+                if trackStack then
                     local stTbl = trackedStacks[uKey]
                     if not stTbl then stTbl = {}; trackedStacks[uKey] = stTbl end
                     local cur = stTbl[key]
@@ -567,6 +605,24 @@ ceEv:SetScript("OnEvent", function(_, event, arg1, _, arg3)
         -- Clean anonymous secret-GUID target timers on switch
         if trackedExpiry["target"] then WipeTable(trackedExpiry["target"]) end
         if trackedStacks["target"] then WipeTable(trackedStacks["target"]) end
+        RG:EvaluateRotation()
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        -- Prune stale expired entries so memory stays flat across long sessions
+        local cutoff = GetTime() - 60
+        for uKey, tbl in pairs(trackedExpiry) do
+            local empty = true
+            for k, exp in pairs(tbl) do
+                if exp < cutoff then tbl[k] = nil else empty = false end
+            end
+            if empty then trackedExpiry[uKey] = nil end
+        end
+        for uKey, tbl in pairs(trackedStacks) do
+            local empty = true
+            for k, st in pairs(tbl) do
+                if st.last < cutoff then tbl[k] = nil else empty = false end
+            end
+            if empty then trackedStacks[uKey] = nil end
+        end
         RG:EvaluateRotation()
     elseif event == "PLAYER_DEAD" then
         WipeTable(trackedExpiry)

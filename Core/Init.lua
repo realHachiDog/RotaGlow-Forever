@@ -280,6 +280,46 @@ local CLASS_ADDON_MAP = {
     DRUID   = "RotaGlow_Druid",
 }
 
+RG.durationByName     = {}
+RG.dotByName          = {}
+RG.shortBuffByName    = {}
+RG.playerScopedByName = {}
+
+function RG:BuildClassLookupTables(moduleDef)
+    RG.WipeTable(self.durationByName)
+    RG.WipeTable(self.dotByName)
+    RG.WipeTable(self.shortBuffByName)
+    RG.WipeTable(self.playerScopedByName)
+    if type(moduleDef) ~= "table" then return end
+    if type(moduleDef.durations) == "table" then
+        for sid, dur in pairs(moduleDef.durations) do
+            local key = RG.NormalizeSpellName(RG.GetSpellNameSafe(sid))
+            if key then self.durationByName[key] = dur end
+        end
+    end
+    if type(moduleDef.shortBuffs) == "table" then
+        for sid, dur in pairs(moduleDef.shortBuffs) do
+            local key = RG.NormalizeSpellName(RG.GetSpellNameSafe(sid))
+            if key then
+                self.shortBuffByName[key] = true
+                if not self.durationByName[key] then self.durationByName[key] = dur end
+            end
+        end
+    end
+    if type(moduleDef.dots) == "table" then
+        for sid in pairs(moduleDef.dots) do
+            local key = RG.NormalizeSpellName(RG.GetSpellNameSafe(sid))
+            if key then self.dotByName[key] = true end
+        end
+    end
+    if type(moduleDef.playerScoped) == "table" then
+        for sid in pairs(moduleDef.playerScoped) do
+            local key = RG.NormalizeSpellName(RG.GetSpellNameSafe(sid))
+            if key then self.playerScopedByName[key] = true end
+        end
+    end
+end
+
 function RG:RegisterClass(classFile, moduleDef)
     if type(classFile) ~= "string" or type(moduleDef) ~= "table" then return end
     classFile = string.upper(classFile)
@@ -287,6 +327,7 @@ function RG:RegisterClass(classFile, moduleDef)
     if RG.GetPlayerClassFile() == classFile then
         self.activeClass = moduleDef
         self.activeClassFile = classFile
+        self:BuildClassLookupTables(moduleDef)
         if self.OnClassModuleLoaded then
             self:OnClassModuleLoaded(moduleDef)
         end
@@ -299,6 +340,7 @@ function RG:LoadClassModule()
     if self.classModules[classFile] then
         self.activeClass = self.classModules[classFile]
         self.activeClassFile = classFile
+        self:BuildClassLookupTables(self.activeClass)
         return self.activeClass
     end
 
@@ -313,6 +355,10 @@ function RG:LoadClassModule()
 
     local mod = self.classModules[classFile]
     self.activeClass = mod
+    if mod then
+        self.activeClassFile = classFile
+        self:BuildClassLookupTables(mod)
+    end
     self.activeClassFile = classFile
     return mod
 end

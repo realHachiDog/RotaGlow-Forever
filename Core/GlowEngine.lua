@@ -146,7 +146,10 @@ local function IsClassDot(spellId)
     local mod = RG.activeClass
     if not mod or type(spellId) ~= "number" then return false end
     if mod.dots and mod.dots[spellId] then return true end
-    if mod.durations and mod.durations[spellId] and mod.durations[spellId] >= 6 and IsHarmful(spellId) then
+    local key = NormalizeSpellName(GetSpellNameSafe(spellId))
+    if key and RG.dotByName and RG.dotByName[key] then return true end
+    local dur = (mod.durations and mod.durations[spellId]) or (key and RG.durationByName and RG.durationByName[key])
+    if dur and dur >= 6 and IsHarmful(spellId) then
         return true
     end
     return false
@@ -162,11 +165,14 @@ local function ComputeSmartColor(spellId, overlayType)
         key = "debuff"
     elseif overlayType == "defensive" or overlayType == "buff" then
         key = "buff"
-    elseif spellId and (
-        (RG.activeClass and RG.activeClass.shortBuffs and RG.activeClass.shortBuffs[spellId])
-        or (IsHelpful(spellId) and not IsHarmful(spellId))
-    ) then
-        key = "buff"
+    elseif spellId then
+        local norm = NormalizeSpellName(GetSpellNameSafe(spellId))
+        if (RG.activeClass and RG.activeClass.shortBuffs and RG.activeClass.shortBuffs[spellId])
+            or (norm and RG.shortBuffByName and RG.shortBuffByName[norm])
+            or (IsHelpful(spellId) and not IsHarmful(spellId))
+        then
+            key = "buff"
+        end
     end
     local r, g, b = RG:GetSmartColor(key)
     return r, g, b, GLOW_ALPHA
@@ -750,13 +756,14 @@ local function IsOverlayOutOfRange(button, spellId, id)
         end
     end
     if type(spellId) == "number" then
+        local checkId = (RG.ResolveHighestRank and RG:ResolveHighestRank(spellId)) or spellId
         if C_Spell and C_Spell.IsSpellInRange then
-            local ok, inRange = pcall(C_Spell.IsSpellInRange, spellId, "target")
+            local ok, inRange = pcall(C_Spell.IsSpellInRange, checkId, "target")
             if ok and not IsSecretValue(inRange) and inRange ~= nil then
                 return (inRange == false or inRange == 0)
             end
         end
-        local nm = GetSpellNameSafe(spellId)
+        local nm = GetSpellNameSafe(checkId)
         if nm and type(legacyIsSpellInRange) == "function" then
             local ok, inRange = pcall(legacyIsSpellInRange, nm, "target")
             if ok and not IsSecretValue(inRange) and inRange ~= nil then
@@ -1323,8 +1330,14 @@ function RG:UpdateMissingBuffGlows(forceRedraw)
         local condOk = true
         if grp.petOnly then condOk = (UnitExists and UnitExists("pet")) and (not (UnitIsDead and UnitIsDead("pet"))) or false
         elseif grp.swimOnly then condOk = (IsSwimming and IsSwimming()) or false end
-        local isUp = trustLive and ((buffExpiryByGroup[g] or 0) > now)
-            or ((auras and GetGroupBuffExpiry(grp, auras)) or ((buffExpiryByGroup[g] or 0) > now))
+        local isUp = false
+        if trustLive then
+            isUp = (buffExpiryByGroup[g] or 0) > now
+        elseif auras and GetGroupBuffExpiry(grp, auras) then
+            isUp = true
+        else
+            isUp = (buffExpiryByGroup[g] or 0) > now
+        end
         if condOk and not isUp then
             if not missing then missing = {} end
             missing[#missing + 1] = grp
@@ -1465,6 +1478,12 @@ function RG:UpdateMissingWeaponBuffGlows(forceRedraw)
                         if not ButtonHasActiveRotationGlow(btns[b]) then desired[btns[b]] = (e.spells and e.spells[1]) or true end
                     end
                 end
+            end
+        end
+        if e.match and self.GetButtonsMatchingTokens then
+            local btns = self:GetButtonsMatchingTokens(e.match, true)
+            for b = 1, #btns do
+                if not ButtonHasActiveRotationGlow(btns[b]) then desired[btns[b]] = (e.spells and e.spells[1]) or true end
             end
         end
     end
