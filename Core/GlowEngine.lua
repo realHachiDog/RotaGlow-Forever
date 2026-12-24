@@ -1022,7 +1022,7 @@ function RG:HideAllGlows(includeBuffs, includeExternal)
         WipeTable(activeWeaponButtons)
     end
     if self.UpdateHudDisplay and not RG:EnsureDB().enabled then
-        self:UpdateHudDisplay(nil, nil, nil, nil, false)
+        self:UpdateHudDisplay(nil, nil, nil, false, nil, 0)
     end
 end
 
@@ -1058,7 +1058,7 @@ end
 local desiredRotScratch = {}
 local desiredSecScratch = {}
 local filteredSecScratch = {}
-function RG:ApplyRotationGlows(nextSpellId, secondaryList, secondSpellId, thirdSpellId, isPooling)
+function RG:ApplyRotationGlows(nextSpellId, secondaryList, queueList, isPooling, poolSpellId, poolPct)
     local cfg = RG:EnsureDB()
 
     -- Short (<60s) vs Long (>=60s) cooldown distinction for Boss-Only CD filter
@@ -1099,12 +1099,17 @@ function RG:ApplyRotationGlows(nextSpellId, secondaryList, secondSpellId, thirdS
     end
 
     local primarySpellId = (not cfg.cdOnlyMode and type(nextSpellId) == "number") and nextSpellId or nil
-    local nextUpId = (not cfg.cdOnlyMode and type(secondSpellId) == "number") and secondSpellId or nil
-    local afterId = (not cfg.cdOnlyMode and type(thirdSpellId) == "number") and thirdSpellId or nil
 
     -- Always update the Floating Spell HUD (even when bar glows are disabled!)
     if self.UpdateHudDisplay then
-        self:UpdateHudDisplay(primarySpellId, filteredSecScratch, nextUpId, afterId, isPooling and true or false)
+        self:UpdateHudDisplay(
+            primarySpellId,
+            filteredSecScratch,
+            cfg.cdOnlyMode and nil or queueList,
+            isPooling and true or false,
+            cfg.cdOnlyMode and nil or poolSpellId,
+            poolPct or 0
+        )
     end
 
     if cfg.disableBarGlow then

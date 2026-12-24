@@ -7,6 +7,7 @@ if not RG then return end
 
 local WARRIOR = {
     starvedSpell = 78, -- Heroic Strike
+    meleeRangeSpells = { 1715, 772, 7386, 12294, 23881 }, -- true targeted 5-yd melee range checks
     specNames = {
         [1] = "Arms",
         [2] = "Fury",
@@ -38,9 +39,17 @@ local WARRIOR = {
 }
 
 local function TryGapCloser(ctx)
+    -- Native Charge/Intercept 8-25yd range check FIRST (works cleanly at 8-10 yds!)
+    if ctx.InRange(100) == true and not ctx.IsSpellOnCooldown(100, true) then
+        return 100 -- Charge
+    end
+    if ctx.InRange(20252) == true and not ctx.IsSpellOnCooldown(20252, true) then
+        return 20252 -- Intercept
+    end
+    -- Outside melee range (e.g. >25 yds walking up -> shows Charge with OOR pulse!)
     if not ctx.Near(8) then
-        if ctx.HasSpell(100) and not ctx.IsSpellOnCooldown(100, true) then return 100 end     -- Charge
-        if ctx.HasSpell(20252) and not ctx.IsSpellOnCooldown(20252, true) then return 20252 end -- Intercept
+        if not ctx.IsSpellOnCooldown(100, true) then return 100 end     -- Charge
+        if not ctx.IsSpellOnCooldown(20252, true) then return 20252 end -- Intercept
     end
     return nil
 end
@@ -104,8 +113,12 @@ WARRIOR.specs[2] = function(ctx)
     end
     if not ctx.IsSpellOnCooldown(29801, true) then return 29801 end -- Rampage
     if not ctx.IsSpellOnCooldown(7384, true) then return 7384 end   -- Overpower
+    local isLowLevelFury = (not ctx.HasSpell(23881)) and (not ctx.HasSpell(1680))
+    if isLowLevelFury and (ctx.IsBossOrElite() or ctx.TimeToDie() >= 8) and not ctx.IsTrackedAuraActive(772) and not ctx.IsSpellOnCooldown(772, true) then
+        return 772 -- Rend (low-level Fury filler)
+    end
     if aoe >= 2 and rage >= 45 and not ctx.IsSpellOnCooldown(845, true) then return 845 end -- Cleave
-    if rage >= 50 and not ctx.IsSpellOnCooldown(78, true) then return 78 end                -- Heroic Strike
+    if rage >= (isLowLevelFury and 15 or 50) and not ctx.IsSpellOnCooldown(78, true) then return 78 end -- Heroic Strike
     return nil
 end
 

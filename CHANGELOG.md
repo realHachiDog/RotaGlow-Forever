@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Warrior `Charge` / Low-Level Fury Fix & Animated HUD Overhaul:**
+  - Fixed Warrior `Charge` (`100`) / `Intercept` (`20252`) and Druid `Feral Charge` detection by adding `ctx.InRange(spellId)` native spell-range checks ahead of `meleeRangeSpells` (fixing `Heroic Strike` on-next-melee range returning `nil` and masking `Charge` at 8–10 yds) and removing `HasSpell` gating; added low-level Fury `Rend` / `15+` rage `Heroic Strike` filler.
+  - Removed the `INV_Misc_QuestionMark` placeholder completely (replaced with a sleek obsidian/gold `"RG"` monogram when unlocked & idle; collapses `mainBtn` cleanly in `CD-Only` mode).
+  - Added smooth GPU **Fade-In / Fade-Out** on HUD show/hide, **conveyor-belt Slide-In + Fade-In** transitions on spell changes, extended the HUD Queue to **1–5 icons** (`Main → NEXT → +2 → +3 → +4`), and upgraded `POOL` with smarter Rage/Energy detection and a live filling amber resource bar (`Core\CombatEngine.lua`, `Core\HudFrame.lua`).
 - **Gap-Closer Openers & Polished Animated HUD:**
   - Added `Charge` (`100`) / `Intercept` (`20252`) distance openers across all 3 **Warrior** specs (`RotaGlow_Warrior`) and `Feral Charge` (`1238122` / `16979` Bear, `414924` Cat) in **Druid** (`RotaGlow_Druid`), plus exact spell-range-first `IsNear(8)` check in `Core\CombatEngine.lua`.
   - Removed the persistent `"RotaGlow HUD (Drag)"` label (now appears only while hovering or dragging when unlocked).

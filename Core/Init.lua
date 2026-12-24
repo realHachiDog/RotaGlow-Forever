@@ -574,7 +574,7 @@ function RG:EnsureDB()
     else
         hqs = math.floor(hqs + 0.5)
         if hqs < 1 then hqs = 1 end
-        if hqs > 3 then hqs = 3 end
+        if hqs > 5 then hqs = 5 end
     end
     db.hudQueueSize = hqs
     db.hudShowNext = (hqs >= 2)
@@ -1082,7 +1082,7 @@ local function HandleSlash(msg)
             RG.Print("HUD Queue Size: |cff38D975" .. tostring(cfg.hudQueueSize) .. "|r")
         elseif sub == "queue" then
             local q = tonumber(val)
-            if q and q >= 1 and q <= 3 then
+            if q and q >= 1 and q <= 5 then
                 cfg.hudQueueSize = math.floor(q + 0.5)
                 cfg.hudShowNext = (cfg.hudQueueSize >= 2)
                 if RG.RefreshHudLayout then RG:RefreshHudLayout() end
@@ -1090,10 +1090,10 @@ local function HandleSlash(msg)
                 if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
                 RG.Print("HUD Queue Size set to: |cff38D975" .. tostring(cfg.hudQueueSize) .. "|r")
             else
-                RG.Print("Usage: /rg hud queue <1|2|3> (current: " .. tostring(cfg.hudQueueSize) .. ")")
+                RG.Print("Usage: /rg hud queue <1-5> (current: " .. tostring(cfg.hudQueueSize) .. ")")
             end
         else
-            RG.Print("Usage: /rg hud on|off|lock|unlock|next|queue <1-3>|reset|size <32-96>")
+            RG.Print("Usage: /rg hud on|off|lock|unlock|next|queue <1-5>|reset|size <32-96>")
         end
     elseif cmd == "pause" then
         _G.RotaGlow_TogglePause()

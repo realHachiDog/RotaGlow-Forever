@@ -848,23 +848,47 @@ local function AppendReadyConsumables(list, classFile, cfg)
     end
 end
 
+function RG:IsSpellInRangeSafe(spellId)
+    if type(spellId) ~= "number" or not (UnitExists and UnitExists("target")) then
+        return nil
+    end
+    local checkId = (self.ResolveHighestRank and self:ResolveHighestRank(spellId)) or spellId
+    if C_Spell and C_Spell.IsSpellInRange then
+        local ok, res = pcall(C_Spell.IsSpellInRange, checkId, "target")
+        if ok and not IsSecretValue(res) and res ~= nil then
+            return (res == true or res == 1)
+        end
+    end
+    if type(legacyIsSpellInRange) == "function" then
+        local nm = GetSpellNameSafe(checkId)
+        if nm then
+            local ok, res = pcall(legacyIsSpellInRange, nm, "target")
+            if ok and not IsSecretValue(res) and res ~= nil then
+                return (res == 1 or res == true)
+            end
+        end
+    end
+    return nil
+end
+
 function RG:IsNear(yards)
     if not (UnitExists and UnitExists("target")) then return false end
     local mod = RG.activeClass
-    -- Check exact spell range first for melee queries (yards <= 8) so Charge/Intercept
+    -- Check exact targeted 5-yd melee spell range first so Charge/Intercept
     -- still fire cleanly between 8 and 10 yards instead of being masked by CheckInteractDistance.
-    if yards <= 8 and mod and mod.starvedSpell then
-        local checkId = (self.ResolveHighestRank and self:ResolveHighestRank(mod.starvedSpell)) or mod.starvedSpell
-        if C_Spell and C_Spell.IsSpellInRange then
-            local ok, res = pcall(C_Spell.IsSpellInRange, checkId, "target")
-            if ok and not IsSecretValue(res) and res ~= nil then return res == true or res == 1 end
-        end
-        if type(legacyIsSpellInRange) == "function" then
-            local nm = GetSpellNameSafe(checkId)
-            if nm then
-                local ok, res = pcall(legacyIsSpellInRange, nm, "target")
-                if ok and not IsSecretValue(res) and res ~= nil then return res == 1 or res == true end
+    if yards <= 8 and mod then
+        if type(mod.meleeRangeSpells) == "table" then
+            for i = 1, #mod.meleeRangeSpells do
+                local sid = mod.meleeRangeSpells[i]
+                if self:IsSpellKnownByNameOrId(sid) then
+                    local inRng = self:IsSpellInRangeSafe(sid)
+                    if inRng ~= nil then return inRng end
+                end
             end
+        end
+        if mod.starvedSpell then
+            local inRng = self:IsSpellInRangeSafe(mod.starvedSpell)
+            if inRng ~= nil then return inRng end
         end
     end
     if type(legacyCheckInteract) == "function" then
@@ -907,6 +931,7 @@ end
 
 -- MaxDps-compatible formula context (works with both ctx:Method() and ctx.Method())
 local pendingSecondary = {}
+local lookaheadScratch = {}
 local pendingPool = false
 local function AddSecondary(kind, spellId, enable)
     if simulatingNext then return end
@@ -933,6 +958,7 @@ ctx.Power                   = MakeCtxFn(function(res, pct) return RG:GetPower(re
 ctx.Stacks                  = MakeCtxFn(function(unit, spellId) return RG:GetStacks(unit, spellId) end)
 ctx.SmartAoe                = MakeCtxFn(function() return RG:GetSmartAoe() end)
 ctx.Near                    = MakeCtxFn(function(yards) return RG:IsNear(yards or 10) end)
+ctx.InRange                 = MakeCtxFn(function(spellId) return RG:IsSpellInRangeSafe(spellId) end)
 ctx.Starved                 = MakeCtxFn(function() return RG:IsStarved() end)
 ctx.IsTotemActive           = MakeCtxFn(function(spellId) return RG:IsTotemActive(spellId) end)
 ctx.HasSpell                = MakeCtxFn(function(spellId) return RG:HasSpellOnBars(spellId) end)
@@ -977,6 +1003,68 @@ ctx.GlowItem                = MakeCtxFn(function(itemId, enable)
 end)
 RG.FormulaContext = ctx
 
+local function GetPoolInfo(self, classFile, specIdx)
+    local function pickKnown(ids)
+        for i = 1, #ids do
+            if self:IsSpellKnownByNameOrId(ids[i]) then return ids[i] end
+        end
+        return nil
+    end
+
+    if classFile == "WARRIOR" then
+        local rage = self:GetPower("rage", false)
+        if rage == math.huge then return false, nil, 0 end
+        local spender, needed
+        if specIdx == 1 and self:IsSpellKnownByNameOrId(12294) then
+            spender, needed = 12294, 30 -- Mortal Strike
+        elseif specIdx == 2 and self:IsSpellKnownByNameOrId(23881) then
+            spender, needed = 23881, 30 -- Bloodthirst
+        elseif specIdx == 3 and self:IsSpellKnownByNameOrId(23922) then
+            spender, needed = 23922, 20 -- Shield Slam
+        else
+            spender, needed = pickKnown({ 12294, 23881, 23922, 78 }), 15
+        end
+        if spender and rage < needed then
+            return true, spender, math.max(0, math.min(1, rage / needed))
+        end
+        return false, spender, 1
+    elseif classFile == "ROGUE" then
+        local energy = self:GetPower("energy", false)
+        if energy == math.huge then return false, nil, 0 end
+        local spender = pickKnown({ 399956, 16511, 1752 })
+        if spender and energy < 40 then
+            return true, spender, math.max(0, math.min(1, energy / 40))
+        end
+        return false, spender, 1
+    elseif classFile == "DRUID" then
+        local form = (GetShapeshiftForm and GetShapeshiftForm()) or 0
+        if form == 3 then
+            local energy = self:GetPower("energy", false)
+            if energy == math.huge then return false, nil, 0 end
+            local spender = pickKnown({ 5221, 1082 })
+            if spender and energy < 40 then
+                return true, spender, math.max(0, math.min(1, energy / 40))
+            end
+            return false, spender, 1
+        elseif form == 1 then
+            local rage = self:GetPower("rage", false)
+            if rage == math.huge then return false, nil, 0 end
+            local spender = pickKnown({ 6807, 779 })
+            if spender and rage < 20 then
+                return true, spender, math.max(0, math.min(1, rage / 20))
+            end
+            return false, spender, 1
+        end
+    end
+
+    if self:IsStarved() then
+        local manaPct = self:GetPower("mana", true)
+        local pct = (manaPct == math.huge) and 0 or math.max(0, math.min(1, manaPct / 100))
+        return true, self.activeClass and self.activeClass.starvedSpell or nil, pct
+    end
+    return false, nil, 0
+end
+
 local lastErrorAt = 0
 function RG:EvaluateRotation()
     local cfg = RG:EnsureDB()
@@ -986,7 +1074,7 @@ function RG:EvaluateRotation()
     if not cfg.enabled or (not customFn and not self.activeClass) then
         if self.ClearRotationGlows then self:ClearRotationGlows() end
         if self.ClearSecondaryGlows then self:ClearSecondaryGlows() end
-        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil, nil, false) end
+        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil, false, nil, 0) end
         return
     end
     if not ShouldEvaluateRotation() then
@@ -997,7 +1085,7 @@ function RG:EvaluateRotation()
         end
         if self.ClearRotationGlows then self:ClearRotationGlows() end
         if self.ClearSecondaryGlows then self:ClearSecondaryGlows() end
-        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil, nil, false) end
+        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil, false, nil, 0) end
         return
     end
 
@@ -1007,8 +1095,9 @@ function RG:EvaluateRotation()
     if type(activeFn) ~= "function" then return end
 
     WipeTable(pendingSecondary)
+    WipeTable(lookaheadScratch)
     pendingPool = false
-    local ok, nextSpellId, poolSpellId = pcall(activeFn, ctx)
+    local ok, nextSpellId, poolArg = pcall(activeFn, ctx)
     if not ok then
         local now = GetTime()
         if (now - lastErrorAt) > 10 then
@@ -1019,44 +1108,51 @@ function RG:EvaluateRotation()
     end
 
     local primaryId = nil
+    local poolSpellId = nil
+    local poolPct = 0
+    local inCombat = (UnitAffectingCombat and UnitAffectingCombat("player")) or false
+
     if nextSpellId == "POOL" then
         pendingPool = true
-        primaryId = (type(poolSpellId) == "number") and poolSpellId or (self.activeClass and self.activeClass.starvedSpell) or nil
+        local _, fbSpell, fbPct = GetPoolInfo(self, cf, specIdx)
+        poolSpellId = (type(poolArg) == "number") and poolArg or fbSpell or (self.activeClass and self.activeClass.starvedSpell) or nil
+        poolPct = fbPct or 0
     elseif type(nextSpellId) == "number" then
         primaryId = nextSpellId
     end
 
-    local inCombat = (UnitAffectingCombat and UnitAffectingCombat("player")) or false
-    if primaryId == nil and inCombat and self:IsStarved() then
-        pendingPool = true
+    if primaryId == nil and (not pendingPool) and inCombat then
+        local shouldPool, spId, pct = GetPoolInfo(self, cf, specIdx)
+        if shouldPool then
+            pendingPool = true
+            poolSpellId = spId
+            poolPct = pct or 0
+        end
     end
 
-    -- Dry-run 1+1 / 1+2 lookahead for the HUD queue (zero side effects)
-    local secondSpellId = nil
-    local thirdSpellId = nil
+    -- Multi-step dry-run lookahead (1..5 total HUD queue icons, zero side effects)
+    local seedId = primaryId or (pendingPool and poolSpellId) or nil
     local qSize = cfg.hudQueueSize or 2
-    if primaryId and cfg.hudEnabled and not cfg.cdOnlyMode and qSize >= 2 then
+    if seedId and cfg.hudEnabled and not cfg.cdOnlyMode and qSize >= 2 then
+        local maxLook = math.min(4, qSize - 1)
+        local prevId = seedId
         simulatingNext = true
-        simCount = 1
-        simSpellIds[1] = primaryId
-        simSpellKeys[1] = NormalizeSpellName(GetSpellNameSafe(primaryId))
-        local ok2, lookaheadId = pcall(activeFn, ctx)
-        if ok2 and type(lookaheadId) == "number" then
-            secondSpellId = lookaheadId
-            if qSize >= 3 then
-                simCount = 2
-                simSpellIds[2] = secondSpellId
-                simSpellKeys[2] = NormalizeSpellName(GetSpellNameSafe(secondSpellId))
-                local ok3, afterId = pcall(activeFn, ctx)
-                if ok3 and type(afterId) == "number" then
-                    thirdSpellId = afterId
-                end
+        for step = 1, maxLook do
+            simCount = step
+            simSpellIds[step] = prevId
+            simSpellKeys[step] = NormalizeSpellName(GetSpellNameSafe(prevId))
+            local okS, nextId = pcall(activeFn, ctx)
+            if okS and type(nextId) == "number" then
+                lookaheadScratch[step] = nextId
+                prevId = nextId
+            else
+                break
             end
         end
         simulatingNext = false
         simCount = 0
-        simSpellIds[1] = nil; simSpellIds[2] = nil
-        simSpellKeys[1] = nil; simSpellKeys[2] = nil
+        WipeTable(simSpellIds)
+        WipeTable(simSpellKeys)
     end
 
     -- Automatic interrupt detection (target castbar)
@@ -1112,7 +1208,7 @@ function RG:EvaluateRotation()
     end
 
     if self.ApplyRotationGlows then
-        self:ApplyRotationGlows(primaryId, pendingSecondary, secondSpellId, thirdSpellId, pendingPool)
+        self:ApplyRotationGlows(primaryId, pendingSecondary, lookaheadScratch, pendingPool, poolSpellId, poolPct)
     end
 end
 
@@ -1124,7 +1220,7 @@ function RG:StopRotationLoop()
     rotTicker = nil
     if self.ClearRotationGlows then self:ClearRotationGlows() end
     if self.ClearSecondaryGlows then self:ClearSecondaryGlows() end
-    if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil, nil, false) end
+    if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil, false, nil, 0) end
 end
 
 function RG:StartRotationLoop()
@@ -1291,7 +1387,7 @@ ceEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ResetTTD()
         RG:ClearRotationGlows()
         RG:ClearSecondaryGlows()
-        if RG.UpdateHudDisplay then RG:UpdateHudDisplay(nil, nil, nil, nil, false) end
+        if RG.UpdateHudDisplay then RG:UpdateHudDisplay(nil, nil, nil, false, nil, 0) end
     elseif event == "PLAYER_TOTEM_UPDATE" then
         if type(arg1) == "number" and not IsSecretValue(arg1) and type(legacyGetTotemInfo) == "function" then
             local ok, _, name = pcall(legacyGetTotemInfo, arg1)
