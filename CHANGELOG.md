@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Quality-of-Life & Ecosystem Expansion (Zero External Libraries, All Rights Reserved):**
+  - **HUD 1+1 "Next Up" Lookahead (`Core\CombatEngine.lua`, `Core\HudFrame.lua`):** Zero-side-effect dry-run pass displays the follow-up spell next to the main HUD icon (`/rg hud next on|off`).
+  - **Smart Immune Skip (`Core\CombatEngine.lua`):** Skips bleed/poison spells against Mechanical targets and reactively skips any spell that returns `IMMUNE` (`UI_ERROR_MESSAGE` + secret-safe `COMBAT_LOG_EVENT_UNFILTERED`) for the rest of combat (`/rg immune on|off`, `ctx.IsTargetImmune()`, `ctx.CreatureType()`).
+  - **Zero-Lib Minimap Button & Quick Menu (`Core\MinimapButton.lua`):** Draggable orbit button with tooltip flags, Left-Click Options, Shift+Click Custom Editor, and Right-Click obsidian/gold Quick Menu (`/rg minimap on|off`).
+  - **Passive Version Update Checker (`Core\VersionCheck.lua`):** Once-per-session semver check via `C_ChatInfo` (`ROTAGLOW_VER` prefix) across guild/party/raid/instance chat (`/rg version [on|off]`).
+  - **Official-Client Localization (`Locales\enUS.lua`, `deDE.lua`, `frFR.lua`, `esES.lua`):** Full 1:1 key-parity localization wired into Options, Minimap Quick Menu, HUD, and Version Check.
 - **Feature Parity Update (6 Clean-Room Additions, Zero External Libraries):**
   - **Floating Single-Icon Spell HUD (`Core\HudFrame.lua`):** Optional movable, click-through-when-locked HUD displaying the next recommended spell (using your chosen glow style, color, shimmer mix, and OOR pulsing), cooldown spiral, hotkey text, active mode badge (`ST` / `x3` / `CD-ONLY`), and up to 3 prioritized secondary side icons (`INT` → `DEF` → `CD` → `TRK` → `USE`), plus `Disable Bar Glows (HUD Only)`.
   - **Force Single-Target & Target Count Override:** Toggle single-target mode (`/rg st`) or fix target count `1–10` (`/rg targets <auto|1-10>`) directly from Options or via native WoW Key Bindings (`Bindings.xml`: `ESC → Key Bindings → RotaGlow`).

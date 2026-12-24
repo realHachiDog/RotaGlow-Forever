@@ -36,11 +36,12 @@ local KIND_COLOR_KEYS = {
     consumable = "default",
 }
 
-local hudFrame        = nil
-local lastMainSpellId = nil
-local lastModeBadge   = nil
-local lastSideSig     = ""
-local sortedScratch   = {}
+local hudFrame          = nil
+local lastMainSpellId   = nil
+local lastNextUpSpellId = nil
+local lastModeBadge     = nil
+local lastSideSig       = ""
+local sortedScratch     = {}
 
 local function ApplySpellCooldownToWidget(cdWidget, spellId)
     if not cdWidget then return end
@@ -108,9 +109,10 @@ local function EnsureHudFrame()
     end)
 
     -- Drag header label (only shown while unlocked & idle or dragging)
+    local L = RG.L or {}
     local dragLbl = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     dragLbl:SetPoint("BOTTOM", f, "TOP", 0, 6)
-    dragLbl:SetText("|cffE5B842RotaGlow HUD|r |cff94A3B8(Drag)|r")
+    dragLbl:SetText(L["HUD_DRAG_HINT"] or "|cffE5B842RotaGlow HUD|r |cff94A3B8(Drag)|r")
     dragLbl:Hide()
     f.dragLbl = dragLbl
 
@@ -150,6 +152,31 @@ local function EnsureHudFrame()
 
     f.mainBtn = mainBtn
 
+    -- 1+1 "Next Up" lookahead icon
+    local nextBtn = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    nextBtn:SetBackdrop({ bgFile = WHITE_TEX, edgeFile = WHITE_TEX, edgeSize = 1 })
+    nextBtn:SetBackdropColor(0.05, 0.06, 0.09, 0.88)
+    nextBtn:SetBackdropBorderColor(0.85, 0.68, 0.24, 0.85)
+    local nIcon = nextBtn:CreateTexture(nil, "ARTWORK")
+    nIcon:SetPoint("TOPLEFT", nextBtn, "TOPLEFT", 2, -2)
+    nIcon:SetPoint("BOTTOMRIGHT", nextBtn, "BOTTOMRIGHT", -2, 2)
+    nIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    nIcon:SetAlpha(0.90)
+    nextBtn.icon = nIcon
+
+    local nTag = nextBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    nTag:SetPoint("BOTTOM", nextBtn, "BOTTOM", 0, 2)
+    nTag:SetJustifyH("CENTER")
+    if nTag.GetFont then
+        local fp, _, ff = nTag:GetFont()
+        if fp then nTag:SetFont(fp, 8, ff or "OUTLINE") end
+    end
+    nTag:SetTextColor(1.0, 0.85, 0.28)
+    nTag:SetText(L["HUD_NEXT_TAG"] or "NEXT")
+    nextBtn.tag = nTag
+    nextBtn:Hide()
+    f.nextBtn = nextBtn
+
     -- Side secondary slots (interrupt -> defensive -> cooldown -> trinket -> consumable)
     f.sideSlots = {}
     for i = 1, 3 do
@@ -187,9 +214,11 @@ function RG:RefreshHudLayout()
     local cfg = RG:EnsureDB()
     local f = EnsureHudFrame()
     local size = cfg.hudSize or 54
+    local nextSize = math.max(24, math.floor(size * 0.72 + 0.5))
     local sideSize = math.max(22, math.floor(size * 0.65 + 0.5))
     local gap = 6
-    local totalW = size + (cfg.hudShowSecondary and (3 * (sideSize + gap)) or 0)
+    local nextGap = cfg.hudShowNext and (nextSize + 10) or 0
+    local totalW = size + nextGap + (cfg.hudShowSecondary and (3 * (sideSize + gap)) or 0)
 
     f:SetSize(totalW, size)
     f:ClearAllPoints()
@@ -197,12 +226,24 @@ function RG:RefreshHudLayout()
     f:EnableMouse(not cfg.hudLocked)
 
     f.mainBtn:SetSize(size, size)
+    f.nextBtn:SetSize(nextSize, nextSize)
+    f.nextBtn:ClearAllPoints()
+    f.nextBtn:SetPoint("LEFT", f.mainBtn, "RIGHT", gap, 0)
+    if not cfg.hudShowNext then
+        f.nextBtn:Hide()
+        lastNextUpSpellId = nil
+    end
+
     for i = 1, 3 do
         local s = f.sideSlots[i]
         s:SetSize(sideSize, sideSize)
         s:ClearAllPoints()
         if i == 1 then
-            s:SetPoint("LEFT", f.mainBtn, "RIGHT", gap, 0)
+            if cfg.hudShowNext then
+                s:SetPoint("LEFT", f.nextBtn, "RIGHT", 10, 0)
+            else
+                s:SetPoint("LEFT", f.mainBtn, "RIGHT", gap, 0)
+            end
         else
             s:SetPoint("LEFT", f.sideSlots[i - 1], "RIGHT", gap, 0)
         end
@@ -217,9 +258,11 @@ function RG:RefreshHudLayout()
 
     if not cfg.enabled or not cfg.hudEnabled then
         RG:HideGlow(f.mainBtn, HUD_OVERLAY_ID)
+        f.nextBtn:Hide()
         f.dragLbl:Hide()
         f:Hide()
         lastMainSpellId = nil
+        lastNextUpSpellId = nil
         lastSideSig = ""
         return
     end
@@ -253,7 +296,7 @@ local function CompareSidePriority(a, b)
     return pa < pb
 end
 
-function RG:UpdateHudDisplay(nextSpellId, secondaryList)
+function RG:UpdateHudDisplay(nextSpellId, secondaryList, nextUpSpellId)
     local cfg = RG:EnsureDB()
     if not hudFrame then
         if not cfg.hudEnabled then return end
@@ -264,9 +307,11 @@ function RG:UpdateHudDisplay(nextSpellId, secondaryList)
     if not cfg.enabled or not cfg.hudEnabled then
         if f:IsShown() then
             self:HideGlow(f.mainBtn, HUD_OVERLAY_ID)
+            f.nextBtn:Hide()
             f.dragLbl:Hide()
             f:Hide()
             lastMainSpellId = nil
+            lastNextUpSpellId = nil
             lastSideSig = ""
         end
         return
@@ -303,6 +348,7 @@ function RG:UpdateHudDisplay(nextSpellId, secondaryList)
     end
 
     local hasMain = (type(nextSpellId) == "number")
+    local hasNext = cfg.hudShowNext and (not cfg.cdOnlyMode) and (type(nextUpSpellId) == "number")
     local hasAny = hasMain or (sideCount > 0)
 
     if not hasAny then
@@ -311,6 +357,10 @@ function RG:UpdateHudDisplay(nextSpellId, secondaryList)
             f.mainBtn.cd:Hide()
             f.mainBtn.hotkey:SetText("")
             lastMainSpellId = nil
+        end
+        if lastNextUpSpellId ~= nil then
+            f.nextBtn:Hide()
+            lastNextUpSpellId = nil
         end
         if lastSideSig ~= "" then
             for i = 1, 3 do f.sideSlots[i]:Hide() end
@@ -353,6 +403,19 @@ function RG:UpdateHudDisplay(nextSpellId, secondaryList)
         f.mainBtn.icon:SetAlpha(cfg.cdOnlyMode and 0.35 or 0.50)
         f.mainBtn.hotkey:SetText("")
         f.mainBtn.cd:Hide()
+    end
+
+    -- 1+1 Next Up slot
+    if hasNext then
+        if lastNextUpSpellId ~= nextUpSpellId or not f.nextBtn:IsShown() then
+            local nTex = RG.GetSpellTextureSafe(nextUpSpellId)
+            f.nextBtn.icon:SetTexture(nTex or PLACEHOLDER_TEX)
+            f.nextBtn:Show()
+            lastNextUpSpellId = nextUpSpellId
+        end
+    elseif lastNextUpSpellId ~= nil or f.nextBtn:IsShown() then
+        f.nextBtn:Hide()
+        lastNextUpSpellId = nil
     end
 
     if sig ~= lastSideSig then

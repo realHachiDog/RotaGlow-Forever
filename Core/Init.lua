@@ -84,6 +84,11 @@ RG.DEFAULTS = {
     hudPoint           = "CENTER",
     hudX               = 0,
     hudY               = -140,
+    hudShowNext        = true,
+    smartImmuneSkip    = true,
+    minimapShown       = true,
+    minimapAngle       = 225,
+    versionCheck       = true,
     showSpellIdTooltip = true,
 }
 
@@ -290,7 +295,12 @@ function RG:EnsureDB()
     if db.hudEnabled == nil then db.hudEnabled = RG.DEFAULTS.hudEnabled end
     if db.hudLocked == nil then db.hudLocked = RG.DEFAULTS.hudLocked end
     if db.hudShowSecondary == nil then db.hudShowSecondary = RG.DEFAULTS.hudShowSecondary end
+    if db.hudShowNext == nil then db.hudShowNext = RG.DEFAULTS.hudShowNext end
+    if db.smartImmuneSkip == nil then db.smartImmuneSkip = RG.DEFAULTS.smartImmuneSkip end
+    if db.minimapShown == nil then db.minimapShown = RG.DEFAULTS.minimapShown end
+    if db.versionCheck == nil then db.versionCheck = RG.DEFAULTS.versionCheck end
     if db.showSpellIdTooltip == nil then db.showSpellIdTooltip = RG.DEFAULTS.showSpellIdTooltip end
+    if type(db.minimapAngle) ~= "number" then db.minimapAngle = RG.DEFAULTS.minimapAngle end
     if not RG.VALID_STYLES[db.style] then db.style = RG.DEFAULTS.style end
     if not RG.VALID_COLOR_MODES[db.colorMode] then db.colorMode = RG.DEFAULTS.colorMode end
 
@@ -713,8 +723,50 @@ local function HandleSlash(msg)
             else
                 RG.Print("Usage: /rg hud size <32-96> (current: " .. tostring(cfg.hudSize) .. ")")
             end
+        elseif sub == "next" then
+            if val == "on" or val == "off" then
+                cfg.hudShowNext = (val == "on")
+            else
+                cfg.hudShowNext = not cfg.hudShowNext
+            end
+            if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("HUD Next Spell (1+1 Queue): " .. OnOffFlag(cfg.hudShowNext))
         else
-            RG.Print("Usage: /rg hud on|off|lock|unlock|reset|size <32-96>")
+            RG.Print("Usage: /rg hud on|off|lock|unlock|next|reset|size <32-96>")
+        end
+    elseif cmd == "immune" then
+        if arg == "on" or arg == "off" then
+            cfg.smartImmuneSkip = (arg == "on")
+        else
+            cfg.smartImmuneSkip = not cfg.smartImmuneSkip
+        end
+        if RG.EvaluateRotation then RG:EvaluateRotation() end
+        if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+        RG.Print("Smart Immune Skip: " .. OnOffFlag(cfg.smartImmuneSkip))
+    elseif cmd == "minimap" then
+        if arg == "on" or arg == "off" then
+            cfg.minimapShown = (arg == "on")
+        else
+            cfg.minimapShown = not cfg.minimapShown
+        end
+        if RG.RefreshMinimapButton then RG:RefreshMinimapButton() end
+        if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+        RG.Print("Minimap Button: " .. OnOffFlag(cfg.minimapShown))
+    elseif cmd == "version" or cmd == "ver" then
+        if arg == "on" or arg == "off" then
+            cfg.versionCheck = (arg == "on")
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("Version Update Alerts: " .. OnOffFlag(cfg.versionCheck))
+        else
+            local highest = RG.highestSeenVersion or RG.version
+            local L = RG.L or {}
+            if highest ~= RG.version and RG.IsNewerVersion and RG.IsNewerVersion(highest, RG.version) then
+                RG.Print(string.format(L["VER_UPDATE_MSG"] or "A newer version (v%s) is available! Running v%s.", highest, RG.version))
+            else
+                RG.Print(string.format(L["VER_UP_TO_DATE"] or "Version v%s (up to date).", RG.version))
+            end
         end
     elseif cmd == "barglow" then
         if arg == "on" or arg == "off" then
@@ -821,7 +873,7 @@ local function HandleSlash(msg)
         local customTag = isCustom and " |cffFFD933[Custom]|r" or ""
         local modTxt = RG.activeClass and ("|cff38D975" .. cf .. "/" .. specName .. "|r" .. customTag) or ("|cffF56565no module (" .. cf .. ")|r" .. customTag)
         RG.Print(string.format("v%s | %s | Module: %s | Style: %s | Color: %s | Scale: %.2fx | Tick: %.2fs", RG.version, OnOffFlag(cfg.enabled), modTxt, cfg.style, cfg.colorMode, cfg.scale, cfg.interval))
-        RG.Print("Commands: /rg on|off | style <name> | color smart|class | scale | interval | st | targets | hud | barglow | cdonly | combat | cooldowns | defensives | interrupts | trinkets | consumables | tooltip | buffs | weapon | range | target | custom | preview | debug | options")
+        RG.Print("Commands: /rg on|off | style <name> | color smart|class | scale | interval | st | targets | hud | barglow | cdonly | combat | cooldowns | defensives | interrupts | trinkets | consumables | immune | minimap | version | tooltip | buffs | weapon | range | target | custom | preview | debug | options")
     end
 end
 
@@ -845,6 +897,8 @@ initFrame:SetScript("OnEvent", function(self, event, arg1)
         if RG.InitHudFrame then RG:InitHudFrame() end
         if RG.InitCombatEngine then RG:InitCombatEngine() end
         if RG.InitTooltipID then RG:InitTooltipID() end
+        if RG.InitMinimapButton then RG:InitMinimapButton() end
+        if RG.InitVersionCheck then RG:InitVersionCheck() end
         if RG.RegisterOptionsPanel then RG:RegisterOptionsPanel() end
         -- One-time delayed scan for late-loading action bar addons
         if C_Timer and C_Timer.After then

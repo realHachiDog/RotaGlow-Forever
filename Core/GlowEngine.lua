@@ -1021,7 +1021,7 @@ function RG:HideAllGlows(includeBuffs, includeExternal)
         WipeTable(activeWeaponButtons)
     end
     if self.UpdateHudDisplay and not RG:EnsureDB().enabled then
-        self:UpdateHudDisplay(nil, nil)
+        self:UpdateHudDisplay(nil, nil, nil)
     end
 end
 
@@ -1057,7 +1057,7 @@ end
 local desiredRotScratch = {}
 local desiredSecScratch = {}
 local filteredSecScratch = {}
-function RG:ApplyRotationGlows(nextSpellId, secondaryList)
+function RG:ApplyRotationGlows(nextSpellId, secondaryList, secondSpellId)
     local cfg = RG:EnsureDB()
 
     -- Filter secondary recommendations by granular toggles
@@ -1086,10 +1086,11 @@ function RG:ApplyRotationGlows(nextSpellId, secondaryList)
     end
 
     local primarySpellId = (not cfg.cdOnlyMode and type(nextSpellId) == "number") and nextSpellId or nil
+    local nextUpId = (not cfg.cdOnlyMode and type(secondSpellId) == "number") and secondSpellId or nil
 
     -- Always update the Floating Spell HUD (even when bar glows are disabled!)
     if self.UpdateHudDisplay then
-        self:UpdateHudDisplay(primarySpellId, filteredSecScratch)
+        self:UpdateHudDisplay(primarySpellId, filteredSecScratch, nextUpId)
     end
 
     if cfg.disableBarGlow then
@@ -1692,6 +1693,10 @@ function PublicAPI:GetSettings()
         hudEnabled = cfg.hudEnabled,
         hudLocked = cfg.hudLocked,
         hudSize = cfg.hudSize,
+        hudShowNext = cfg.hudShowNext,
+        smartImmuneSkip = cfg.smartImmuneSkip,
+        minimapShown = cfg.minimapShown,
+        versionCheck = cfg.versionCheck,
         showSpellIdTooltip = cfg.showSpellIdTooltip,
     }
 end

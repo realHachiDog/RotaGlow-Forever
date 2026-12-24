@@ -20,6 +20,51 @@ local legacyGetItemCooldown       = rawget(_G, "GetItemCooldown")
 local legacyGetItemSpell          = rawget(_G, "GetItemSpell")
 local legacyGetItemCount          = rawget(_G, "GetItemCount")
 local legacyGetInventoryItemCD    = rawget(_G, "GetInventoryItemCooldown")
+local legacyGetBaseCooldown       = rawget(_G, "GetSpellBaseCooldown")
+local legacyCombatLogGetInfo      = rawget(_G, "CombatLogGetCurrentEventInfo")
+
+local MECHANICAL_NAMES = {
+    mechanical  = true,
+    mechanisch  = true,
+    ["mécanique"] = true,
+    ["mecánico"]  = true,
+    ["механизм"]  = true,
+    ["기계"]      = true,
+    ["机械"]      = true,
+    ["機械"]      = true,
+}
+
+local BLEED_POISON_SPELLS = {
+    [1943]    = true, -- Rupture (Rogue)
+    [703]     = true, -- Garrote (Rogue)
+    [1310703] = true, -- Venom (Rogue Forever)
+    [1329549] = true, -- Shank (Rogue Forever)
+    [772]     = true, -- Rend (Warrior)
+    [1079]    = true, -- Rip (Druid)
+    [1822]    = true, -- Rake (Druid)
+    [9005]    = true, -- Pounce (Druid)
+    [1978]    = true, -- Serpent Sting (Hunter)
+}
+
+local immuneByTarget   = {} -- [unitKey] = { [normSpellName] = true }
+local lastCastSpellKey = nil
+local lastCastAt       = 0
+local simulatingNext   = false
+local simSpellId       = nil
+local simSpellKey      = nil
+
+local function GetBaseCooldownMsSafe(spellId)
+    if type(spellId) ~= "number" then return 0 end
+    if C_Spell and C_Spell.GetSpellBaseCooldown then
+        local ok, ms = pcall(C_Spell.GetSpellBaseCooldown, spellId)
+        if ok and not IsSecretValue(ms) and type(ms) == "number" then return ms end
+    end
+    if type(legacyGetBaseCooldown) == "function" then
+        local ok, ms = pcall(legacyGetBaseCooldown, spellId)
+        if ok and not IsSecretValue(ms) and type(ms) == "number" then return ms end
+    end
+    return 0
+end
 
 local CLASS_INTERRUPTS = {
     ROGUE   = { 1766 },         -- Kick
@@ -249,9 +294,70 @@ local function CheckCooldownViewerAura(spellId)
 end
 
 -- Public Engine Query Functions
+function RG:GetTargetCreatureType()
+    if not (UnitExists and UnitExists("target") and UnitCreatureType) then return nil end
+    local ok, cType = pcall(UnitCreatureType, "target")
+    if ok and not IsSecretValue(cType) and type(cType) == "string" and cType ~= "" then
+        return string.lower(cType)
+    end
+    return nil
+end
+
+function RG:IsSpellImmuneOnTarget(spellId)
+    local cfg = RG:EnsureDB()
+    if not cfg.smartImmuneSkip or type(spellId) ~= "number" or not IsTargetAliveEnemy() then
+        return false
+    end
+    if BLEED_POISON_SPELLS[spellId] then
+        local cType = self:GetTargetCreatureType()
+        if cType and MECHANICAL_NAMES[cType] then
+            return true
+        end
+    end
+    local key = NormalizeSpellName(GetSpellNameSafe(spellId))
+    if not key then return false end
+    local uKey = GetSafeTargetKey()
+    if uKey and immuneByTarget[uKey] and immuneByTarget[uKey][key] then
+        return true
+    end
+    if immuneByTarget["target"] and immuneByTarget["target"][key] then
+        return true
+    end
+    return false
+end
+
+local function MarkTargetImmune(spellKey, destKey)
+    if type(spellKey) ~= "string" or spellKey == "" then return end
+    local uKey = (type(destKey) == "string" and destKey ~= "") and destKey or GetSafeTargetKey() or "target"
+    local tbl = immuneByTarget[uKey]
+    if not tbl then
+        tbl = {}
+        immuneByTarget[uKey] = tbl
+    end
+    if tbl[spellKey] then return end
+    tbl[spellKey] = true
+    if RG.EvaluateRotation then RG:EvaluateRotation() end
+end
+
 function RG:IsTrackedAuraActive(spellId)
     if type(spellId) ~= "number" then return false end
-    local unit = IsPlayerScopedSpell(spellId) and "player" or "target"
+    local isPlayerScoped = IsPlayerScopedSpell(spellId)
+    local normKey = NormalizeSpellName(GetSpellNameSafe(spellId))
+
+    -- 1+1 lookahead dry-run simulation
+    if simulatingNext and (spellId == simSpellId or (simSpellKey and normKey == simSpellKey)) then
+        if not isPlayerScoped then return true end
+        local mod = RG.activeClass
+        if (mod and mod.shortBuffs and mod.shortBuffs[spellId]) or (normKey and RG.shortBuffByName and RG.shortBuffByName[normKey]) then
+            return true
+        end
+    end
+
+    if (not isPlayerScoped) and self:IsSpellImmuneOnTarget(spellId) then
+        return true
+    end
+
+    local unit = isPlayerScoped and "player" or "target"
     if unit == "target" and not IsTargetAliveEnemy() then return false end
 
     -- 1. Live aura check when not in secret combat mode
@@ -268,15 +374,14 @@ function RG:IsTrackedAuraActive(spellId)
     end
 
     -- 3. Cast-tracked timer fallback (keyed by target GUID or "target")
-    local key = NormalizeSpellName(GetSpellNameSafe(spellId))
-    if not key then return false end
+    if not normKey then return false end
     local uKey = (unit == "player") and "player" or GetSafeTargetKey()
     if uKey and trackedExpiry[uKey] then
-        local exp = trackedExpiry[uKey][key]
+        local exp = trackedExpiry[uKey][normKey]
         if exp and GetTime() < exp then return true end
     end
     if unit == "target" and uKey ~= "target" and trackedExpiry["target"] then
-        local exp = trackedExpiry["target"][key]
+        local exp = trackedExpiry["target"][normKey]
         if exp and GetTime() < exp then return true end
     end
     return false
@@ -284,6 +389,19 @@ end
 
 function RG:IsSpellOnCooldown(spellId, ignoreGcd)
     if type(spellId) ~= "number" then return true end
+
+    -- 1+1 lookahead dry-run simulation
+    if simulatingNext then
+        local normKey = NormalizeSpellName(GetSpellNameSafe(spellId))
+        if (spellId == simSpellId or (simSpellKey and normKey == simSpellKey)) and GetBaseCooldownMsSafe(spellId) > 1500 then
+            return true
+        end
+    end
+
+    if (not IsPlayerScopedSpell(spellId)) and self:IsSpellImmuneOnTarget(spellId) then
+        return true
+    end
+
     local rankId = self:ResolveHighestRank(spellId)
     if not rankId then return true end
 
@@ -630,6 +748,7 @@ end
 -- MaxDps-compatible formula context (works with both ctx:Method() and ctx.Method())
 local pendingSecondary = {}
 local function AddSecondary(kind, spellId, enable)
+    if simulatingNext then return end
     if enable == false or type(spellId) ~= "number" then return end
     pendingSecondary[#pendingSecondary + 1] = { kind = kind, spellId = spellId }
 end
@@ -675,7 +794,10 @@ ctx.GlowDefensive           = MakeCtxFn(function(spellId, enable) AddSecondary("
 ctx.GlowDefensiveHPMidnight = ctx.GlowDefensive
 ctx.GlowInterrupt           = MakeCtxFn(function(spellId, enable) AddSecondary("interrupt", spellId, enable) end)
 ctx.CanInterrupt            = MakeCtxFn(function() return RG:IsTargetCastingInterruptible() end)
+ctx.IsTargetImmune          = MakeCtxFn(function(spellId) return RG:IsSpellImmuneOnTarget(spellId) end)
+ctx.CreatureType            = MakeCtxFn(function() return RG:GetTargetCreatureType() end)
 ctx.GlowItem                = MakeCtxFn(function(itemId, enable)
+    if simulatingNext then return end
     if enable == false or type(itemId) ~= "number" then return end
     local spId = GetItemSpellIdSafe(itemId)
     pendingSecondary[#pendingSecondary + 1] = { kind = "consumable", itemId = itemId, spellId = spId }
@@ -691,7 +813,7 @@ function RG:EvaluateRotation()
     if not cfg.enabled or (not customFn and not self.activeClass) then
         if self.ClearRotationGlows then self:ClearRotationGlows() end
         if self.ClearSecondaryGlows then self:ClearSecondaryGlows() end
-        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil) end
+        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil) end
         return
     end
     if not ShouldEvaluateRotation() then
@@ -701,7 +823,7 @@ function RG:EvaluateRotation()
         end
         if self.ClearRotationGlows then self:ClearRotationGlows() end
         if self.ClearSecondaryGlows then self:ClearSecondaryGlows() end
-        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil) end
+        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil) end
         return
     end
 
@@ -717,6 +839,22 @@ function RG:EvaluateRotation()
             RG.Print("|cffF56565Rotation error:|r " .. tostring(nextSpellId))
         end
         return
+    end
+
+    -- Dry-run 1+1 lookahead for the HUD "NEXT" slot (zero side effects)
+    local primaryId = (type(nextSpellId) == "number") and nextSpellId or nil
+    local secondSpellId = nil
+    if primaryId and cfg.hudEnabled and cfg.hudShowNext and not cfg.cdOnlyMode then
+        simulatingNext = true
+        simSpellId = primaryId
+        simSpellKey = NormalizeSpellName(GetSpellNameSafe(primaryId))
+        local ok2, lookaheadId = pcall(activeFn, ctx)
+        simulatingNext = false
+        simSpellId = nil
+        simSpellKey = nil
+        if ok2 and type(lookaheadId) == "number" then
+            secondSpellId = lookaheadId
+        end
     end
 
     -- Automatic interrupt detection (target castbar)
@@ -746,7 +884,7 @@ function RG:EvaluateRotation()
     end
 
     if self.ApplyRotationGlows then
-        self:ApplyRotationGlows(type(nextSpellId) == "number" and nextSpellId or nil, pendingSecondary)
+        self:ApplyRotationGlows(primaryId, pendingSecondary, secondSpellId)
     end
 end
 
@@ -758,7 +896,7 @@ function RG:StopRotationLoop()
     rotTicker = nil
     if self.ClearRotationGlows then self:ClearRotationGlows() end
     if self.ClearSecondaryGlows then self:ClearSecondaryGlows() end
-    if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil) end
+    if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil) end
 end
 
 function RG:StartRotationLoop()
@@ -809,18 +947,34 @@ ceEv:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 ceEv:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
 ceEv:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
 ceEv:RegisterEvent("CHARACTER_POINTS_CHANGED")
+ceEv:RegisterEvent("UI_ERROR_MESSAGE")
 if ceEv.RegisterUnitEvent then
+    ceEv:RegisterUnitEvent("UNIT_SPELLCAST_SENT", "player")
     ceEv:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 else
+    ceEv:RegisterEvent("UNIT_SPELLCAST_SENT")
     ceEv:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 end
-ceEv:SetScript("OnEvent", function(_, event, arg1, _, arg3)
-    if event == "UNIT_SPELLCAST_SUCCEEDED" then
+if type(legacyCombatLogGetInfo) == "function" then
+    pcall(ceEv.RegisterEvent, ceEv, "COMBAT_LOG_EVENT_UNFILTERED")
+end
+ceEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
+    if event == "UNIT_SPELLCAST_SENT" then
+        if arg1 == "player" and not IsSecretValue(arg4) and type(arg4) == "number" then
+            local key = NormalizeSpellName(GetSpellNameSafe(arg4))
+            if key then
+                lastCastSpellKey = key
+                lastCastAt = GetTime()
+            end
+        end
+    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if arg1 == "player" and not IsSecretValue(arg3) and type(arg3) == "number" then
             local nm = GetSpellNameSafe(arg3)
             local key = NormalizeSpellName(nm)
             if key then
                 local now = GetTime()
+                lastCastSpellKey = key
+                lastCastAt = now
                 local dur = GetClassSpellDuration(arg3)
                 local uKey = IsPlayerScopedSpell(arg3) and "player" or (GetSafeTargetKey() or "target")
                 local tbl = trackedExpiry[uKey]
@@ -844,13 +998,43 @@ ceEv:SetScript("OnEvent", function(_, event, arg1, _, arg3)
             end
             RG:EvaluateRotation()
         end
+    elseif event == "UI_ERROR_MESSAGE" then
+        if lastCastSpellKey and (GetTime() - lastCastAt) <= 1.6 and not IsSecretValue(arg2) and type(arg2) == "string" then
+            local immuneStr = rawget(_G, "SPELL_FAILED_IMMUNE")
+            local lowMsg = string.lower(arg2)
+            local matched = (type(immuneStr) == "string" and arg2 == immuneStr) or (string.find(lowMsg, "immune", 1, true) ~= nil)
+            if matched then
+                MarkTargetImmune(lastCastSpellKey, nil)
+            end
+        end
+    elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then
+        if type(legacyCombatLogGetInfo) == "function" then
+            local ok, _, subEvent, _, sourceGUID, _, _, _, destGUID, _, _, _, spellId, spellName, _, missType = pcall(legacyCombatLogGetInfo)
+            if ok and not IsSecretValue(subEvent) and subEvent == "SPELL_MISSED"
+                and not IsSecretValue(missType) and missType == "IMMUNE"
+                and not IsSecretValue(sourceGUID) and UnitGUID
+            then
+                local okP, playerGUID = pcall(UnitGUID, "player")
+                if okP and not IsSecretValue(playerGUID) and sourceGUID == playerGUID then
+                    local safeName = (not IsSecretValue(spellName) and type(spellName) == "string") and spellName or nil
+                    local safeSid  = (not IsSecretValue(spellId) and type(spellId) == "number") and spellId or nil
+                    local safeDest = (not IsSecretValue(destGUID) and type(destGUID) == "string") and destGUID or nil
+                    local spKey = NormalizeSpellName(safeName or (safeSid and GetSpellNameSafe(safeSid)))
+                    if spKey then
+                        MarkTargetImmune(spKey, safeDest)
+                    end
+                end
+            end
+        end
     elseif event == "PLAYER_TARGET_CHANGED" then
         -- Clean anonymous secret-GUID target timers on switch
         if trackedExpiry["target"] then WipeTable(trackedExpiry["target"]) end
         if trackedStacks["target"] then WipeTable(trackedStacks["target"]) end
+        if immuneByTarget["target"] then WipeTable(immuneByTarget["target"]) end
         RG:EvaluateRotation()
     elseif event == "PLAYER_REGEN_ENABLED" then
         -- Prune stale expired entries so memory stays flat across long sessions
+        WipeTable(immuneByTarget)
         local cutoff = GetTime() - 60
         for uKey, tbl in pairs(trackedExpiry) do
             local empty = true
@@ -870,8 +1054,10 @@ ceEv:SetScript("OnEvent", function(_, event, arg1, _, arg3)
     elseif event == "PLAYER_DEAD" then
         WipeTable(trackedExpiry)
         WipeTable(trackedStacks)
+        WipeTable(immuneByTarget)
         RG:ClearRotationGlows()
         RG:ClearSecondaryGlows()
+        if RG.UpdateHudDisplay then RG:UpdateHudDisplay(nil, nil, nil) end
     elseif event == "PLAYER_TOTEM_UPDATE" then
         if type(arg1) == "number" and not IsSecretValue(arg1) and type(legacyGetTotemInfo) == "function" then
             local ok, _, name = pcall(legacyGetTotemInfo, arg1)
