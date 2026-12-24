@@ -200,6 +200,11 @@ function RG:RefreshOptionsPanel()
         local customTag = isCustom and "  |cffFFD933[Custom Active]|r" or ""
         local modLabel = RG.activeClass and ("|cff38D975Loaded: " .. cf .. " / " .. specName .. "|r") or ("|cffF56565No class module for " .. cf .. "|r")
         optionsPanel.statusText:SetText("Status: " .. modLabel .. customTag .. "  |cff94A3B8• Zero external libraries|r")
+        if optionsPanel.specBtn and optionsPanel.specBtn.lbl then
+            local ov = RG:GetSpecOverride(cf)
+            local modeTxt = (ov == 0) and (L("OPT_AUTO", "Auto") .. " (" .. specName .. ")") or (specName .. " (Manual)")
+            optionsPanel.specBtn.lbl:SetText(string.format(L("OPT_SPEC_BTN", "Spec: %s"), modeTxt))
+        end
     end
 
     if optionsPanel.checkboxes then
@@ -333,6 +338,11 @@ function RG:RegisterOptionsPanel()
     tab1Btn:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -74)
     local tab2Btn = CreateToggleBtn(panel, 190, 24, L("TAB_COMBAT", "Combat, HUD & Tools"), function() SelectTab(2) end)
     tab2Btn:SetPoint("LEFT", tab1Btn, "RIGHT", 8, 0)
+    local specBtn = CreateToggleBtn(panel, 180, 24, "Spec: Auto", function()
+        if RG.CycleSpecOverride then RG:CycleSpecOverride() end
+    end)
+    specBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 388, -74)
+    panel.specBtn = specBtn
     panel.tabButtons = { tab1Btn, tab2Btn }
 
     local div = panel:CreateTexture(nil, "ARTWORK")
@@ -747,6 +757,8 @@ function RG:RegisterOptionsPanel()
     resetBtn:SetScript("OnClick", function()
         local cfg = RG:EnsureDB()
         for k, v in pairs(RG.DEFAULTS) do cfg[k] = v end
+        cfg.specOverrideByClass = {}
+        if RG.InvalidateSpecCache then RG:InvalidateSpecCache() end
         RG:ResetSmartColors(); previewOverrideKey = nil
         if RG.ResetHudPosition then RG:ResetHudPosition() end
         if RG.RefreshMinimapButton then RG:RefreshMinimapButton() end

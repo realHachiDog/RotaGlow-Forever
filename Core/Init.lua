@@ -234,34 +234,297 @@ function RG.GetPlayerClassRGB()
     return 1.00, 0.85, 0.20
 end
 
-function RG.GetPlayerSpecIndex()
+local cachedTalentSpec    = nil
+local cachedTalentSummary = "default"
+local specCacheDirty      = true
+
+function RG:InvalidateSpecCache()
+    specCacheDirty = true
+    cachedTalentSpec = nil
+end
+
+local function PickBestSpecIndex(p1, p2, p3)
+    local bestIdx, bestPts = 1, p1
+    if p2 > bestPts then bestIdx = 2; bestPts = p2 end
+    if p3 > bestPts then bestIdx = 3; bestPts = p3 end
+    return bestIdx, (p1 + p2 + p3)
+end
+
+local function SumTreeCurrencySpent(configID, treeID)
+    if not (C_Traits and C_Traits.GetTreeCurrencyInfo) then return 0, 0 end
+    local ok, list = pcall(C_Traits.GetTreeCurrencyInfo, configID, treeID, true)
+    if not ok or RG.IsSecretValue(list) or type(list) ~= "table" then return 0, 0 end
+    local total = 0
+    for i = 1, #list do
+        local entry = list[i]
+        if type(entry) == "table" and not RG.IsSecretValue(entry.spent) and type(entry.spent) == "number" and entry.spent > 0 then
+            total = total + entry.spent
+        end
+    end
+    return total, #list
+end
+
+local function DetectSpecFromTraits()
+    if not (C_ClassTalents and C_ClassTalents.GetActiveConfigID and C_Traits and C_Traits.GetConfigInfo) then
+        return nil, nil
+    end
+    local okC, configID = pcall(C_ClassTalents.GetActiveConfigID)
+    if not okC or RG.IsSecretValue(configID) or type(configID) ~= "number" or configID <= 0 then
+        return nil, nil
+    end
+    local okI, cfgInfo = pcall(C_Traits.GetConfigInfo, configID)
+    if not okI or RG.IsSecretValue(cfgInfo) or type(cfgInfo) ~= "table" or type(cfgInfo.treeIDs) ~= "table" then
+        return nil, nil
+    end
+    local treeIDs = cfgInfo.treeIDs
+    if #treeIDs == 0 then return nil, nil end
+
+    -- Sub-case 2A: Multiple separate treeIDs (one per spec)
+    if #treeIDs >= 2 then
+        local pts = { 0, 0, 0 }
+        local n = math.min(#treeIDs, 3)
+        for i = 1, n do
+            local tid = treeIDs[i]
+            local spent = SumTreeCurrencySpent(configID, tid)
+            if spent == 0 and C_Traits.GetTreeNodes and C_Traits.GetNodeInfo then
+                local okN, nodes = pcall(C_Traits.GetTreeNodes, tid)
+                if okN and type(nodes) == "table" then
+                    for j = 1, #nodes do
+                        local okD, nInfo = pcall(C_Traits.GetNodeInfo, configID, nodes[j])
+                        if okD and type(nInfo) == "table" and not RG.IsSecretValue(nInfo.ranksPurchased) and type(nInfo.ranksPurchased) == "number" and nInfo.ranksPurchased > 0 then
+                            spent = spent + nInfo.ranksPurchased
+                        end
+                    end
+                end
+            end
+            pts[i] = spent
+        end
+        local bestIdx, total = PickBestSpecIndex(pts[1], pts[2], pts[3])
+        if total > 0 then
+            return bestIdx, string.format("traits-trees %d/%d/%d", pts[1], pts[2], pts[3])
+        end
+    end
+
+    -- Sub-case 2B: Unified single treeID (Forever 3-tree canvas)
+    if C_Traits.GetTreeNodes and C_Traits.GetNodeInfo then
+        local tid = treeIDs[1]
+        local okN, nodes = pcall(C_Traits.GetTreeNodes, tid)
+        if not okN or type(nodes) ~= "table" or #nodes == 0 then
+            return nil, nil
+        end
+
+        local subCounts = {}
+        local subIds = {}
+        local hasSub = false
+        local minX, maxX = nil, nil
+        local purchasedX = {}
+        local purchasedRanks = {}
+        local pCount = 0
+
+        for i = 1, #nodes do
+            local okD, nInfo = pcall(C_Traits.GetNodeInfo, configID, nodes[i])
+            if okD and type(nInfo) == "table" then
+                local px = (not RG.IsSecretValue(nInfo.posX) and type(nInfo.posX) == "number") and nInfo.posX or nil
+                if px then
+                    if minX == nil or px < minX then minX = px end
+                    if maxX == nil or px > maxX then maxX = px end
+                end
+                local ranks = (not RG.IsSecretValue(nInfo.ranksPurchased) and type(nInfo.ranksPurchased) == "number") and nInfo.ranksPurchased or 0
+                if ranks > 0 then
+                    local subId = rawget(nInfo, "subTreeID")
+                    if not RG.IsSecretValue(subId) and type(subId) == "number" and subId > 0 then
+                        hasSub = true
+                        if not subCounts[subId] then
+                            subCounts[subId] = 0
+                            subIds[#subIds + 1] = subId
+                        end
+                        subCounts[subId] = subCounts[subId] + ranks
+                    end
+                    if px then
+                        pCount = pCount + 1
+                        purchasedX[pCount] = px
+                        purchasedRanks[pCount] = ranks
+                    end
+                end
+            end
+        end
+
+        -- 2B-i: SubTreeID grouping ordered by posX (or matched against specNames)
+        if hasSub and #subIds > 0 then
+            local subMeta = {}
+            local specNames = RG.activeClass and RG.activeClass.specNames or nil
+            for i = 1, #subIds do
+                local sid = subIds[i]
+                local spx = i
+                local sname = nil
+                if C_Traits.GetSubTreeInfo then
+                    local okS, sInfo = pcall(C_Traits.GetSubTreeInfo, configID, sid)
+                    if okS and type(sInfo) == "table" then
+                        if not RG.IsSecretValue(sInfo.posX) and type(sInfo.posX) == "number" then spx = sInfo.posX end
+                        if not RG.IsSecretValue(sInfo.name) and type(sInfo.name) == "string" then sname = string.lower(sInfo.name) end
+                    end
+                end
+                subMeta[i] = { id = sid, posX = spx, name = sname, pts = subCounts[sid] or 0 }
+            end
+            table.sort(subMeta, function(a, b) return a.posX < b.posX end)
+            local pts = { 0, 0, 0 }
+            for i = 1, math.min(#subMeta, 3) do
+                local slot = i
+                if subMeta[i].name and specNames then
+                    for sIdx = 1, 3 do
+                        local sn = specNames[sIdx]
+                        if type(sn) == "string" and string.find(string.lower(sn), subMeta[i].name, 1, true) then
+                            slot = sIdx; break
+                        end
+                    end
+                end
+                pts[slot] = pts[slot] + subMeta[i].pts
+            end
+            local bestIdx, total = PickBestSpecIndex(pts[1], pts[2], pts[3])
+            if total > 0 then
+                return bestIdx, string.format("traits-sub %d/%d/%d", pts[1], pts[2], pts[3])
+            end
+        end
+
+        -- 2B-ii: 3-column horizontal posX canvas grouping
+        if pCount > 0 and minX and maxX and maxX > minX then
+            local span = maxX - minX
+            local b1 = minX + (span / 3)
+            local b2 = minX + (span * 2 / 3)
+            local pts = { 0, 0, 0 }
+            for i = 1, pCount do
+                local x = purchasedX[i]
+                local r = purchasedRanks[i]
+                if x < b1 then
+                    pts[1] = pts[1] + r
+                elseif x < b2 then
+                    pts[2] = pts[2] + r
+                else
+                    pts[3] = pts[3] + r
+                end
+            end
+            local bestIdx, total = PickBestSpecIndex(pts[1], pts[2], pts[3])
+            if total > 0 then
+                return bestIdx, string.format("traits-posX %d/%d/%d", pts[1], pts[2], pts[3])
+            end
+        end
+    end
+
+    return nil, nil
+end
+
+local function DetectSpecFromTalents()
+    if not specCacheDirty and cachedTalentSpec then
+        return cachedTalentSpec
+    end
+    specCacheDirty = false
+
+    -- Stage 1: Classic GetNumTalentTabs / GetTalentTabInfo (supports 4-value & 5-value returns)
+    if type(legacyGetTabs) == "function" and type(legacyGetTabInfo) == "function" then
+        local okN, numTabs = pcall(legacyGetTabs)
+        if okN and type(numTabs) == "number" and numTabs >= 2 then
+            local pts = { 0, 0, 0 }
+            for i = 1, math.min(numTabs, 3) do
+                local okT, r1, _, r3, _, r5 = pcall(legacyGetTabInfo, i)
+                if okT then
+                    if type(r1) == "number" and type(r5) == "number" then
+                        pts[i] = r5
+                    elseif type(r3) == "number" then
+                        pts[i] = r3
+                    elseif type(r5) == "number" then
+                        pts[i] = r5
+                    end
+                end
+            end
+            local bestIdx, total = PickBestSpecIndex(pts[1], pts[2], pts[3])
+            if total > 0 then
+                cachedTalentSpec = bestIdx
+                cachedTalentSummary = string.format("tabs %d/%d/%d", pts[1], pts[2], pts[3])
+                return bestIdx
+            end
+        end
+    end
+
+    -- Stage 2: Native Forever 16001 C_ClassTalents / C_Traits API
+    local tSpec, tSum = DetectSpecFromTraits()
+    if tSpec then
+        cachedTalentSpec = tSpec
+        cachedTalentSummary = tSum or "traits"
+        return tSpec
+    end
+
+    -- Stage 3: Fallback only if no spent talent points were found
     if C_SpecializationInfo and C_SpecializationInfo.GetSpecialization then
         local ok, spec = pcall(C_SpecializationInfo.GetSpecialization)
         if ok and type(spec) == "number" and spec >= 1 and spec <= 4 then
+            cachedTalentSpec = spec
+            cachedTalentSummary = "client-spec " .. tostring(spec)
             return spec
         end
     end
     if type(legacyGetSpec) == "function" then
         local ok, spec = pcall(legacyGetSpec)
         if ok and type(spec) == "number" and spec >= 1 and spec <= 4 then
+            cachedTalentSpec = spec
+            cachedTalentSummary = "legacy-spec " .. tostring(spec)
             return spec
         end
     end
-    if type(legacyGetTabs) == "function" and type(legacyGetTabInfo) == "function" then
-        local okN, numTabs = pcall(legacyGetTabs)
-        if okN and type(numTabs) == "number" and numTabs >= 1 then
-            local bestIdx, bestPts = 1, -1
-            for i = 1, numTabs do
-                local okT, _, _, pts = pcall(legacyGetTabInfo, i)
-                if okT and type(pts) == "number" and pts > bestPts then
-                    bestPts = pts
-                    bestIdx = i
-                end
-            end
-            return bestIdx
-        end
-    end
+
+    cachedTalentSpec = 1
+    cachedTalentSummary = "default 0/0/0"
     return 1
+end
+
+function RG:GetSpecOverride(classFile)
+    local cf = classFile or RG.GetPlayerClassFile()
+    if not cf then return 0 end
+    local db = self.db or self:EnsureDB()
+    local tbl = db.specOverrideByClass
+    local val = type(tbl) == "table" and tonumber(tbl[cf]) or 0
+    if not val or val < 1 or val > 3 then return 0 end
+    return math.floor(val + 0.5)
+end
+
+function RG:SetSpecOverride(classFile, idx)
+    local cf = classFile or RG.GetPlayerClassFile()
+    if not cf then return end
+    local db = self:EnsureDB()
+    if type(db.specOverrideByClass) ~= "table" then db.specOverrideByClass = {} end
+    local v = tonumber(idx) or 0
+    if v < 0 then v = 0 end
+    if v > 3 then v = 3 end
+    db.specOverrideByClass[cf] = math.floor(v + 0.5)
+    self:InvalidateSpecCache()
+    local specIdx, specName = self:GetActiveSpecInfo()
+    if self.EvaluateRotation then self:EvaluateRotation() end
+    if self.RefreshOptionsPanel then self:RefreshOptionsPanel() end
+    local modeStr = (db.specOverrideByClass[cf] == 0) and ("Auto (" .. specName .. ")") or (specName .. " (Manual)")
+    RG.Print("Spec set to: |cff38D975" .. modeStr .. "|r [#" .. tostring(specIdx) .. "]")
+end
+
+function RG:CycleSpecOverride()
+    local cf = RG.GetPlayerClassFile()
+    if not cf then return end
+    local cur = self:GetSpecOverride(cf)
+    local nxt = (cur + 1) % 4 -- 0 (Auto) -> 1 -> 2 -> 3 -> 0
+    self:SetSpecOverride(cf, nxt)
+end
+
+function RG.GetPlayerSpecIndex()
+    local ov = RG:GetSpecOverride(RG.GetPlayerClassFile())
+    if ov >= 1 and ov <= 3 then
+        return ov
+    end
+    return DetectSpecFromTalents()
+end
+
+function RG:GetSpecDetectionSummary()
+    local ov = self:GetSpecOverride(RG.GetPlayerClassFile())
+    if ov >= 1 and ov <= 3 then
+        return "manual"
+    end
+    return cachedTalentSummary
 end
 
 local function ClampChannel(v, fallback)
@@ -379,6 +642,9 @@ function RG:EnsureDB()
     if type(db.smartColors) ~= "table" then
         db.smartColors = {}
     end
+    if type(db.specOverrideByClass) ~= "table" then
+        db.specOverrideByClass = {}
+    end
     for k, def in pairs(RG.DEFAULT_SMART_COLORS) do
         local c = db.smartColors[k]
         if type(c) ~= "table" then
@@ -487,6 +753,7 @@ function RG:RegisterClass(classFile, moduleDef)
         self.activeClass = moduleDef
         self.activeClassFile = classFile
         self:BuildClassLookupTables(moduleDef)
+        self:InvalidateSpecCache()
         if self.OnClassModuleLoaded then
             self:OnClassModuleLoaded(moduleDef)
         end
@@ -517,6 +784,7 @@ function RG:LoadClassModule()
     if mod then
         self.activeClassFile = classFile
         self:BuildClassLookupTables(mod)
+        self:InvalidateSpecCache()
     end
     self.activeClassFile = classFile
     return mod
@@ -1016,6 +1284,16 @@ local function HandleSlash(msg)
         if RG.TriggerBarPreview then RG:TriggerBarPreview() end
     elseif cmd == "options" or cmd == "config" then
         if RG.OpenOptionsPanel then RG:OpenOptionsPanel() end
+    elseif cmd == "spec" then
+        if arg == "auto" or arg == "0" then
+            RG:SetSpecOverride(nil, 0)
+        elseif arg == "1" or arg == "2" or arg == "3" then
+            RG:SetSpecOverride(nil, tonumber(arg))
+        else
+            local specIdx, specName = RG:GetActiveSpecInfo()
+            local src = RG:GetSpecDetectionSummary()
+            RG.Print(string.format("Active Spec: |cff38D975%d (%s)|r [%s]  •  Usage: /rg spec auto|1|2|3", specIdx, specName, src))
+        end
     elseif cmd == "debug" then
         local cf = RG.GetPlayerClassFile() or "UNKNOWN"
         local specIdx, specName = RG:GetActiveSpecInfo()
@@ -1024,7 +1302,8 @@ local function HandleSlash(msg)
         local plateCnt = RG.GetEnemyPlateCount and RG:GetEnemyPlateCount() or 0
         local tgtOverride = cfg.forceSingleTarget and "ST" or (cfg.forceTargetCount > 0 and tostring(cfg.forceTargetCount) or "auto")
         local ttdVal = RG.GetTargetTTD and RG:GetTargetTTD() or 999
-        RG.Print(string.format("Debug v%s: class=%s spec=%d(%s) module=%s buttons=%d enemyPlates=%d targets=%s hud=%s queue=%d cdOnly=%s bossCD=%s paused=%s ttd=%.1fs", RG.version, cf, specIdx, specName, modState, btnCnt, plateCnt, tgtOverride, tostring(cfg.hudEnabled), cfg.hudQueueSize, tostring(cfg.cdOnlyMode), tostring(cfg.bossOnlyCooldowns), tostring(RG.paused), ttdVal))
+        local specSrc = RG:GetSpecDetectionSummary()
+        RG.Print(string.format("Debug v%s: class=%s spec=%d(%s)[%s] module=%s buttons=%d enemyPlates=%d targets=%s hud=%s queue=%d cdOnly=%s bossCD=%s paused=%s ttd=%.1fs", RG.version, cf, specIdx, specName, specSrc, modState, btnCnt, plateCnt, tgtOverride, tostring(cfg.hudEnabled), cfg.hudQueueSize, tostring(cfg.cdOnlyMode), tostring(cfg.bossOnlyCooldowns), tostring(RG.paused), ttdVal))
         if RG.DebugCombat then RG:DebugCombat() end
     else
         local cf = RG.GetPlayerClassFile() or "?"

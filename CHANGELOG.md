@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **WoW: Forever (`16001`) Talent-Tree Spec Auto-Detection & Manual Override:**
+  - Prioritized Classic `GetTalentTabInfo` (4- & 5-value return tuples) and native `C_ClassTalents` / `C_Traits` (multi-tree, `subTreeID`, and 3-column `posX` horizontal canvas grouping) ahead of `C_SpecializationInfo.GetSpecialization()` (which always returns `1` on Forever's single pseudo-spec per class) so e.g. 3 Arms / 6 Fury correctly detects **Fury**.
+  - Registered `TRAIT_CONFIG_UPDATED`, `ACTIVE_COMBAT_CONFIG_CHANGED`, and `TRAIT_TREE_CURRENCY_INFO_UPDATED` for instant spec updates when spending talent points.
+  - Added per-class Manual Spec Override (`Auto` / Spec 1 / 2 / 3) via `/rg spec [auto|1|2|3]` and a `Spec: ...` cycle button on the Options header bar, plus detection source details in `/rg debug`.
 - **Ketho WoW API (`ketho.wow-api-0.22.3` / LuaLS 3.19.4) Compliance & API Hardening:**
   - Cleared all **67** LuaLS diagnostics to **0 errors / 0 warnings** across all 23 `.lua` files (`info.linkedSpellID` typo removed in `Core\CombatEngine.lua`, weak-keyed `texAlphaMult` table replacing `Texture._rgAlphaMult` field injection in `Core\GlowEngine.lua`, `rawget` guards for legacy fallbacks in `Core\ActionBars.lua` & `Core\Options.lua`, non-nil frame inference in `Core\HudFrame.lua`).
   - Added `pcall`-guarded event registration for `PLAYER_SPECIALIZATION_CHANGED`, `CHARACTER_POINTS_CHANGED`, `PLAYER_TALENT_UPDATE`, and `UNIT_SPELLCAST_SENT`, added `C_SpellBook.IsSpellInSpellBook` fallback in `Core\ActionBars.lua`, and added `auraInstanceID` fallback for `UnitAura` tooltips in `Core\TooltipID.lua`.

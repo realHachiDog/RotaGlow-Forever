@@ -1167,6 +1167,9 @@ ceEv:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
 pcall(ceEv.RegisterEvent, ceEv, "PLAYER_SPECIALIZATION_CHANGED")
 pcall(ceEv.RegisterEvent, ceEv, "CHARACTER_POINTS_CHANGED")
 pcall(ceEv.RegisterEvent, ceEv, "PLAYER_TALENT_UPDATE")
+pcall(ceEv.RegisterEvent, ceEv, "TRAIT_CONFIG_UPDATED")
+pcall(ceEv.RegisterEvent, ceEv, "ACTIVE_COMBAT_CONFIG_CHANGED")
+pcall(ceEv.RegisterEvent, ceEv, "TRAIT_TREE_CURRENCY_INFO_UPDATED")
 pcall(ceEv.RegisterEvent, ceEv, "UNIT_SPELLCAST_SENT")
 ceEv:RegisterEvent("UI_ERROR_MESSAGE")
 if ceEv.RegisterUnitEvent then
@@ -1293,7 +1296,10 @@ ceEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if type(arg1) == "string" then enemyPlates[arg1] = true end
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
         if type(arg1) == "string" then enemyPlates[arg1] = nil end
-    elseif event == "PLAYER_SPECIALIZATION_CHANGED" or event == "CHARACTER_POINTS_CHANGED" or event == "PLAYER_TALENT_UPDATE" then
+    elseif event == "PLAYER_SPECIALIZATION_CHANGED" or event == "CHARACTER_POINTS_CHANGED" or event == "PLAYER_TALENT_UPDATE"
+        or event == "TRAIT_CONFIG_UPDATED" or event == "ACTIVE_COMBAT_CONFIG_CHANGED" or event == "TRAIT_TREE_CURRENCY_INFO_UPDATED"
+    then
+        if RG.InvalidateSpecCache then RG:InvalidateSpecCache() end
         RG:GetActiveSpecInfo()
         if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
         RG:EvaluateRotation()
