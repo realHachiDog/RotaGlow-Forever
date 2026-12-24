@@ -850,19 +850,28 @@ end
 
 function RG:IsNear(yards)
     if not (UnitExists and UnitExists("target")) then return false end
+    local mod = RG.activeClass
+    -- Check exact spell range first for melee queries (yards <= 8) so Charge/Intercept
+    -- still fire cleanly between 8 and 10 yards instead of being masked by CheckInteractDistance.
+    if yards <= 8 and mod and mod.starvedSpell then
+        local checkId = (self.ResolveHighestRank and self:ResolveHighestRank(mod.starvedSpell)) or mod.starvedSpell
+        if C_Spell and C_Spell.IsSpellInRange then
+            local ok, res = pcall(C_Spell.IsSpellInRange, checkId, "target")
+            if ok and not IsSecretValue(res) and res ~= nil then return res == true or res == 1 end
+        end
+        if type(legacyIsSpellInRange) == "function" then
+            local nm = GetSpellNameSafe(checkId)
+            if nm then
+                local ok, res = pcall(legacyIsSpellInRange, nm, "target")
+                if ok and not IsSecretValue(res) and res ~= nil then return res == 1 or res == true end
+            end
+        end
+    end
     if type(legacyCheckInteract) == "function" then
         local idx = (yards <= 10) and 3 or ((yards <= 12) and 2 or ((yards <= 28) and 1 or nil))
         if idx then
             local ok, res = pcall(legacyCheckInteract, "target", idx)
             if ok and not IsSecretValue(res) and res ~= nil then return res == true end
-        end
-    end
-    local mod = RG.activeClass
-    if yards <= 8 and mod and mod.starvedSpell and type(legacyIsSpellInRange) == "function" then
-        local nm = GetSpellNameSafe(mod.starvedSpell)
-        if nm then
-            local ok, res = pcall(legacyIsSpellInRange, nm, "target")
-            if ok and not IsSecretValue(res) and res ~= nil then return res == 1 or res == true end
         end
     end
     return false

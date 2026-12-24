@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Gap-Closer Openers & Polished Animated HUD:**
+  - Added `Charge` (`100`) / `Intercept` (`20252`) distance openers across all 3 **Warrior** specs (`RotaGlow_Warrior`) and `Feral Charge` (`1238122` / `16979` Bear, `414924` Cat) in **Druid** (`RotaGlow_Druid`), plus exact spell-range-first `IsNear(8)` check in `Core\CombatEngine.lua`.
+  - Removed the persistent `"RotaGlow HUD (Drag)"` label (now appears only while hovering or dragging when unlocked).
+  - Upgraded the HUD `POOL` indicator with a translucent glass backing, gold accent rails, additive shimmer glow, and smooth GPU breathing pulse, plus spell-change scale pop/flash animations and urgent pulsing for `INT`/`PURGE` side icons (`Core\HudFrame.lua`).
 - **WoW: Forever (`16001`) Talent-Tree Spec Auto-Detection & Manual Override:**
   - Prioritized Classic `GetTalentTabInfo` (4- & 5-value return tuples) and native `C_ClassTalents` / `C_Traits` (multi-tree, `subTreeID`, and 3-column `posX` horizontal canvas grouping) ahead of `C_SpecializationInfo.GetSpecialization()` (which always returns `1` on Forever's single pseudo-spec per class) so e.g. 3 Arms / 6 Fury correctly detects **Fury**.
   - Registered `TRAIT_CONFIG_UPDATED`, `ACTIVE_COMBAT_CONFIG_CHANGED`, and `TRAIT_TREE_CURRENCY_INFO_UPDATED` for instant spec updates when spending talent points.

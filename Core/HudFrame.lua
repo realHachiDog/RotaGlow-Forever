@@ -1,7 +1,8 @@
 -- Copyright (c) 2026 Hachi (realHachiDog). All Rights Reserved.
 -- RotaGlow - Core\HudFrame.lua
--- Clean-room floating single-icon rotation HUD with secondary side slots
--- Pure Lua 5.1 / WoW: Forever (16001) - Zero external libraries
+-- Clean-room floating single-icon rotation HUD with animated POOL badge,
+-- GPU spell-change/alert animations, 1+1/1+2 queue & passive Masque support
+-- Pure Lua 5.1 / WoW: Forever (16001) - Zero bundled external libraries
 
 local _, RG = ...
 
@@ -9,6 +10,7 @@ local IsSecretValue = RG.IsSecretValue
 local WipeTable     = RG.WipeTable
 
 local WHITE_TEX       = "Interface\\Buttons\\WHITE8x8"
+local STAR_TEX        = "Interface\\Cooldown\\star4"
 local PLACEHOLDER_TEX = "Interface\\Icons\\INV_Misc_QuestionMark"
 local HUD_OVERLAY_ID  = "_rg_hud_main"
 
@@ -40,12 +42,70 @@ local KIND_COLOR_KEYS = {
 }
 
 local hudFrame          = nil
+local isDraggingHud     = false
 local lastMainSpellId   = nil
 local lastNextUpSpellId = nil
 local lastAfterSpellId  = nil
 local lastModeBadge     = nil
 local lastSideSig       = ""
 local sortedScratch     = {}
+
+local function CreatePopAnim(frame, scalePeak, duration)
+    local grp = frame:CreateAnimationGroup()
+    if not grp then return nil end
+    local s = grp:CreateAnimation("Scale")
+    s:SetOrder(1)
+    s:SetDuration(duration or 0.14)
+    s:SetSmoothing("OUT")
+    if s.SetScaleFrom then
+        s:SetScaleFrom(scalePeak or 1.12, scalePeak or 1.12)
+        s:SetScaleTo(1.0, 1.0)
+    else
+        s:SetScale(1.0, 1.0)
+    end
+    grp:SetLooping("NONE")
+    return grp
+end
+
+local function CreateFlashAnim(parent)
+    local tex = parent:CreateTexture(nil, "OVERLAY", nil, 5)
+    tex:SetPoint("TOPLEFT", parent, "TOPLEFT", 2, -2)
+    tex:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -2, 2)
+    tex:SetTexture(WHITE_TEX)
+    tex:SetBlendMode("ADD")
+    tex:SetVertexColor(1.0, 0.90, 0.45, 0.0)
+    tex:Show()
+
+    local grp = tex:CreateAnimationGroup()
+    if grp then
+        local a = grp:CreateAnimation("Alpha")
+        a:SetFromAlpha(0.42)
+        a:SetToAlpha(0.0)
+        a:SetDuration(0.18)
+        a:SetSmoothing("OUT")
+        grp:SetLooping("NONE")
+        grp:SetScript("OnFinished", function() tex:SetAlpha(0) end)
+    end
+    tex:SetAlpha(0)
+    return tex, grp
+end
+
+local function CreateUrgentPulse(frame, lowAlpha, highAlpha, halfDur)
+    local grp = frame:CreateAnimationGroup()
+    if not grp then return nil end
+    local aOut = grp:CreateAnimation("Alpha")
+    aOut:SetOrder(1); aOut:SetFromAlpha(highAlpha); aOut:SetToAlpha(lowAlpha); aOut:SetDuration(halfDur); aOut:SetSmoothing("IN_OUT")
+    local aIn = grp:CreateAnimation("Alpha")
+    aIn:SetOrder(2); aIn:SetFromAlpha(lowAlpha); aIn:SetToAlpha(highAlpha); aIn:SetDuration(halfDur); aIn:SetSmoothing("IN_OUT")
+    grp:SetLooping("REPEAT")
+    return grp
+end
+
+local function PlayOneShot(grp)
+    if not grp then return end
+    if grp:IsPlaying() then grp:Stop() end
+    grp:Play()
+end
 
 local function ApplySpellCooldownToWidget(cdWidget, spellId)
     if not cdWidget then return end
@@ -93,33 +153,48 @@ end
 local function EnsureHudFrame()
     if hudFrame then return hudFrame end
 
+    local L = RG.L or {}
     local f = CreateFrame("Frame", "RotaGlowHudFrame", UIParent)
     f:SetFrameStrata("MEDIUM")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
     f:RegisterForDrag("LeftButton")
+
+    -- Drag header label (hidden nonstop; appears ONLY on hover/drag when unlocked!)
+    local dragLbl = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    dragLbl:SetPoint("BOTTOM", f, "TOP", 0, 6)
+    dragLbl:SetText(L["HUD_DRAG_HINT"] or "|cffE5B842RotaGlow HUD|r |cff94A3B8(Drag)|r")
+    dragLbl:Hide()
+    f.dragLbl = dragLbl
+
+    f:SetScript("OnEnter", function()
+        if not RG:EnsureDB().hudLocked then
+            dragLbl:Show()
+        end
+    end)
+    f:SetScript("OnLeave", function()
+        if not isDraggingHud then
+            dragLbl:Hide()
+        end
+    end)
     f:SetScript("OnDragStart", function(self)
         local cfg = RG:EnsureDB()
         if not cfg.hudLocked then
+            isDraggingHud = true
+            dragLbl:Show()
             self:StartMoving()
         end
     end)
     f:SetScript("OnDragStop", function(self)
+        isDraggingHud = false
         self:StopMovingOrSizing()
+        dragLbl:Hide()
         local cfg = RG:EnsureDB()
         local point, _, _, x, y = self:GetPoint(1)
         if point then cfg.hudPoint = point end
         if type(x) == "number" then cfg.hudX = math.floor(x + 0.5) end
         if type(y) == "number" then cfg.hudY = math.floor(y + 0.5) end
     end)
-
-    -- Drag header label (only shown while unlocked & idle or dragging)
-    local L = RG.L or {}
-    local dragLbl = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    dragLbl:SetPoint("BOTTOM", f, "TOP", 0, 6)
-    dragLbl:SetText(L["HUD_DRAG_HINT"] or "|cffE5B842RotaGlow HUD|r |cff94A3B8(Drag)|r")
-    dragLbl:Hide()
-    f.dragLbl = dragLbl
 
     -- Main icon container (Frame, not Button, so locked HUD never intercepts clicks)
     local mainBtn = CreateFrame("Frame", nil, f, "BackdropTemplate")
@@ -134,6 +209,22 @@ local function EnsureHudFrame()
     icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     icon:SetTexture(PLACEHOLDER_TEX)
     mainBtn.icon = icon
+
+    -- Gentle breathing alpha on main icon while pooling resources
+    local iconPoolAnim = icon:CreateAnimationGroup()
+    if iconPoolAnim then
+        local a1 = iconPoolAnim:CreateAnimation("Alpha")
+        a1:SetOrder(1); a1:SetFromAlpha(0.82); a1:SetToAlpha(0.52); a1:SetDuration(0.65); a1:SetSmoothing("IN_OUT")
+        local a2 = iconPoolAnim:CreateAnimation("Alpha")
+        a2:SetOrder(2); a2:SetFromAlpha(0.52); a2:SetToAlpha(0.82); a2:SetDuration(0.65); a2:SetSmoothing("IN_OUT")
+        iconPoolAnim:SetLooping("REPEAT")
+    end
+    mainBtn.iconPoolAnim = iconPoolAnim
+
+    local flashTex, flashAnim = CreateFlashAnim(mainBtn)
+    mainBtn.flashTex = flashTex
+    mainBtn.flashAnim = flashAnim
+    mainBtn.popAnim = CreatePopAnim(mainBtn, 1.12, 0.14)
 
     local cd = CreateFrame("Cooldown", nil, mainBtn, "CooldownFrameTemplate")
     cd:SetPoint("TOPLEFT", mainBtn, "TOPLEFT", 2, -2)
@@ -155,20 +246,59 @@ local function EnsureHudFrame()
     badge:SetText("")
     mainBtn.badge = badge
 
-    local poolBg = mainBtn:CreateTexture(nil, "OVERLAY", nil, 6)
-    poolBg:SetPoint("LEFT", mainBtn, "LEFT", 2, 0)
-    poolBg:SetPoint("RIGHT", mainBtn, "RIGHT", -2, 0)
-    poolBg:SetHeight(16)
-    poolBg:SetColorTexture(0.04, 0.06, 0.10, 0.86)
-    poolBg:Hide()
-    mainBtn.poolBg = poolBg
+    -- Polished animated POOL badge (glass backing + gold accent rails + shimmer + GPU pulse)
+    local poolFrame = CreateFrame("Frame", nil, mainBtn)
+    poolFrame:SetPoint("BOTTOMLEFT", mainBtn, "BOTTOMLEFT", 2, 2)
+    poolFrame:SetPoint("BOTTOMRIGHT", mainBtn, "BOTTOMRIGHT", -2, 2)
+    poolFrame:SetHeight(17)
+    poolFrame:SetFrameLevel(((mainBtn.GetFrameLevel and mainBtn:GetFrameLevel()) or 1) + 4)
 
-    local poolLbl = mainBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    poolLbl:SetPoint("CENTER", poolBg, "CENTER", 0, 0)
-    poolLbl:SetTextColor(1.0, 0.82, 0.20)
-    poolLbl:SetText(L["HUD_POOL_TAG"] or "POOL")
-    poolLbl:Hide()
-    mainBtn.poolLbl = poolLbl
+    local pBg = poolFrame:CreateTexture(nil, "BACKGROUND")
+    pBg:SetAllPoints()
+    pBg:SetColorTexture(0.04, 0.06, 0.11, 0.90)
+
+    local pGlow = poolFrame:CreateTexture(nil, "ARTWORK")
+    pGlow:SetPoint("CENTER", poolFrame, "CENTER", 0, 0)
+    pGlow:SetSize(56, 22)
+    pGlow:SetTexture(STAR_TEX)
+    pGlow:SetBlendMode("ADD")
+    pGlow:SetVertexColor(1.0, 0.78, 0.20, 0.35)
+
+    local pTop = poolFrame:CreateTexture(nil, "OVERLAY")
+    pTop:SetPoint("TOPLEFT", poolFrame, "TOPLEFT", 0, 0)
+    pTop:SetPoint("TOPRIGHT", poolFrame, "TOPRIGHT", 0, 0)
+    pTop:SetHeight(1)
+    pTop:SetColorTexture(1.00, 0.78, 0.22, 0.95)
+
+    local pBot = poolFrame:CreateTexture(nil, "OVERLAY")
+    pBot:SetPoint("BOTTOMLEFT", poolFrame, "BOTTOMLEFT", 0, 0)
+    pBot:SetPoint("BOTTOMRIGHT", poolFrame, "BOTTOMRIGHT", 0, 0)
+    pBot:SetHeight(1)
+    pBot:SetColorTexture(1.00, 0.78, 0.22, 0.95)
+
+    local pLbl = poolFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    pLbl:SetPoint("CENTER", poolFrame, "CENTER", 0, 0)
+    pLbl:SetTextColor(1.00, 0.88, 0.32)
+    pLbl:SetText(L["HUD_POOL_TAG"] or "POOL")
+
+    local poolPulse = poolFrame:CreateAnimationGroup()
+    if poolPulse then
+        local a1 = poolPulse:CreateAnimation("Alpha")
+        a1:SetOrder(1); a1:SetFromAlpha(1.0); a1:SetToAlpha(0.68); a1:SetDuration(0.55); a1:SetSmoothing("IN_OUT")
+        local s1 = poolPulse:CreateAnimation("Scale")
+        s1:SetOrder(1); s1:SetDuration(0.55); s1:SetSmoothing("IN_OUT")
+        if s1.SetScaleFrom then s1:SetScaleFrom(0.97, 0.97); s1:SetScaleTo(1.04, 1.04) else s1:SetScale(1.04, 1.04) end
+        local a2 = poolPulse:CreateAnimation("Alpha")
+        a2:SetOrder(2); a2:SetFromAlpha(0.68); a2:SetToAlpha(1.0); a2:SetDuration(0.55); a2:SetSmoothing("IN_OUT")
+        local s2 = poolPulse:CreateAnimation("Scale")
+        s2:SetOrder(2); s2:SetDuration(0.55); s2:SetSmoothing("IN_OUT")
+        if s2.SetScaleFrom then s2:SetScaleFrom(1.04, 1.04); s2:SetScaleTo(0.97, 0.97) else s2:SetScale(0.97 / 1.04, 0.97 / 1.04) end
+        poolPulse:SetLooping("REPEAT")
+        poolFrame:SetScript("OnShow", function() poolPulse:Play() end)
+        poolFrame:SetScript("OnHide", function() poolPulse:Stop() end)
+    end
+    poolFrame:Hide()
+    mainBtn.poolFrame = poolFrame
 
     f.mainBtn = mainBtn
 
@@ -194,6 +324,7 @@ local function EnsureHudFrame()
     nTag:SetTextColor(1.0, 0.85, 0.28)
     nTag:SetText(L["HUD_NEXT_TAG"] or "NEXT")
     nextBtn.tag = nTag
+    nextBtn.popAnim = CreatePopAnim(nextBtn, 1.08, 0.12)
     nextBtn:Hide()
     f.nextBtn = nextBtn
 
@@ -219,10 +350,11 @@ local function EnsureHudFrame()
     aTag:SetTextColor(0.92, 0.76, 0.30)
     aTag:SetText("+2")
     afterBtn.tag = aTag
+    afterBtn.popAnim = CreatePopAnim(afterBtn, 1.08, 0.12)
     afterBtn:Hide()
     f.afterBtn = afterBtn
 
-    -- Side secondary slots (interrupt -> defensive -> cooldown -> trinket -> consumable)
+    -- Side secondary slots (interrupt -> dispel -> defensive -> cooldown -> trinket -> consumable)
     f.sideSlots = {}
     for i = 1, 3 do
         local slot = CreateFrame("Frame", nil, f, "BackdropTemplate")
@@ -245,6 +377,13 @@ local function EnsureHudFrame()
         end
         tag:SetText("")
         slot.tag = tag
+
+        slot.popAnim = CreatePopAnim(slot, 1.16, 0.15)
+        slot.urgentAnim = CreateUrgentPulse(slot, 0.55, 1.0, 0.38)
+        slot:SetScript("OnHide", function(self)
+            if self.urgentAnim and self.urgentAnim:IsPlaying() then self.urgentAnim:Stop() end
+            self:SetAlpha(1.0)
+        end)
 
         slot:Hide()
         f.sideSlots[i] = slot
@@ -342,12 +481,14 @@ function RG:RefreshHudLayout()
     local badgeTxt = ComputeModeBadge(cfg)
     f.mainBtn.badge:SetText(badgeTxt)
     lastModeBadge = badgeTxt
+    f.dragLbl:Hide()
 
     if not cfg.enabled or not cfg.hudEnabled then
         RG:HideGlow(f.mainBtn, HUD_OVERLAY_ID)
+        f.mainBtn.poolFrame:Hide()
+        if f.mainBtn.iconPoolAnim and f.mainBtn.iconPoolAnim:IsPlaying() then f.mainBtn.iconPoolAnim:Stop() end
         f.nextBtn:Hide()
         f.afterBtn:Hide()
-        f.dragLbl:Hide()
         f:Hide()
         lastMainSpellId = nil
         lastNextUpSpellId = nil
@@ -361,10 +502,8 @@ function RG:RefreshHudLayout()
         f.mainBtn.icon:SetAlpha(0.55)
         f.mainBtn.hotkey:SetText("")
         f.mainBtn.cd:Hide()
-        f.dragLbl:Show()
         f:Show()
     elseif cfg.hudLocked then
-        f.dragLbl:Hide()
         if not lastMainSpellId and lastSideSig == "" then
             f:Hide()
         end
@@ -391,11 +530,12 @@ function RG:UpdateHudDisplay(nextSpellId, secondaryList, nextUpSpellId, afterSpe
     local created = (hudFrame == nil)
     local f = EnsureHudFrame()
     if created then self:RefreshHudLayout() end
+
     if not cfg.enabled or not cfg.hudEnabled then
         if f:IsShown() then
             self:HideGlow(f.mainBtn, HUD_OVERLAY_ID)
-            f.mainBtn.poolBg:Hide()
-            f.mainBtn.poolLbl:Hide()
+            f.mainBtn.poolFrame:Hide()
+            if f.mainBtn.iconPoolAnim and f.mainBtn.iconPoolAnim:IsPlaying() then f.mainBtn.iconPoolAnim:Stop() end
             f.nextBtn:Hide()
             f.afterBtn:Hide()
             f.dragLbl:Hide()
@@ -452,8 +592,8 @@ function RG:UpdateHudDisplay(nextSpellId, secondaryList, nextUpSpellId, afterSpe
             f.mainBtn.hotkey:SetText("")
             lastMainSpellId = nil
         end
-        f.mainBtn.poolBg:Hide()
-        f.mainBtn.poolLbl:Hide()
+        f.mainBtn.poolFrame:Hide()
+        if f.mainBtn.iconPoolAnim and f.mainBtn.iconPoolAnim:IsPlaying() then f.mainBtn.iconPoolAnim:Stop() end
         if lastNextUpSpellId ~= nil then
             f.nextBtn:Hide()
             lastNextUpSpellId = nil
@@ -469,7 +609,6 @@ function RG:UpdateHudDisplay(nextSpellId, secondaryList, nextUpSpellId, afterSpe
         if not cfg.hudLocked then
             f.mainBtn.icon:SetTexture(PLACEHOLDER_TEX)
             f.mainBtn.icon:SetAlpha(0.55)
-            f.dragLbl:Show()
             f:Show()
         else
             f.dragLbl:Hide()
@@ -479,19 +618,25 @@ function RG:UpdateHudDisplay(nextSpellId, secondaryList, nextUpSpellId, afterSpe
     end
 
     f:Show()
-    f.dragLbl:SetShown(not cfg.hudLocked)
 
     if hasMain then
+        local changed = (lastMainSpellId ~= nextSpellId)
         local tex = RG.GetSpellTextureSafe(nextSpellId)
         f.mainBtn.icon:SetTexture(tex or PLACEHOLDER_TEX)
-        f.mainBtn.icon:SetAlpha(hasPool and 0.72 or 1.0)
+        if not hasPool then
+            f.mainBtn.icon:SetAlpha(1.0)
+        end
         local hk = RG.GetHotkeyForSpell and RG:GetHotkeyForSpell(nextSpellId) or nil
         f.mainBtn.hotkey:SetText(hk or "")
         ApplySpellCooldownToWidget(f.mainBtn.cd, nextSpellId)
 
         local ov = f.mainBtn._rgOverlays and f.mainBtn._rgOverlays[HUD_OVERLAY_ID]
-        if lastMainSpellId ~= nextSpellId or not (ov and ov:IsShown()) then
+        if changed or not (ov and ov:IsShown()) then
             self:ShowGlow(f.mainBtn, HUD_OVERLAY_ID, "normal", nextSpellId)
+            if changed then
+                PlayOneShot(f.mainBtn.popAnim)
+                PlayOneShot(f.mainBtn.flashAnim)
+            end
             lastMainSpellId = nextSpellId
         end
     else
@@ -501,20 +646,29 @@ function RG:UpdateHudDisplay(nextSpellId, secondaryList, nextUpSpellId, afterSpe
         end
         local poolTex = hasPool and RG.activeClass and RG.activeClass.starvedSpell and RG.GetSpellTextureSafe(RG.activeClass.starvedSpell) or nil
         f.mainBtn.icon:SetTexture(poolTex or PLACEHOLDER_TEX)
-        f.mainBtn.icon:SetAlpha(hasPool and 0.62 or (cfg.cdOnlyMode and 0.35 or 0.50))
+        if not hasPool then
+            f.mainBtn.icon:SetAlpha(cfg.cdOnlyMode and 0.35 or 0.50)
+        end
         f.mainBtn.hotkey:SetText("")
         f.mainBtn.cd:Hide()
     end
 
-    f.mainBtn.poolBg:SetShown(hasPool)
-    f.mainBtn.poolLbl:SetShown(hasPool)
+    -- Animated POOL badge + icon breathing
+    if hasPool then
+        if not f.mainBtn.poolFrame:IsShown() then f.mainBtn.poolFrame:Show() end
+        if f.mainBtn.iconPoolAnim and not f.mainBtn.iconPoolAnim:IsPlaying() then f.mainBtn.iconPoolAnim:Play() end
+    else
+        if f.mainBtn.poolFrame:IsShown() then f.mainBtn.poolFrame:Hide() end
+        if f.mainBtn.iconPoolAnim and f.mainBtn.iconPoolAnim:IsPlaying() then f.mainBtn.iconPoolAnim:Stop() end
+    end
 
-    -- 1+1 Next Up slot
+    -- 1+1 Next Up slot with micro-pop
     if hasNext then
         if lastNextUpSpellId ~= nextUpSpellId or not f.nextBtn:IsShown() then
             local nTex = RG.GetSpellTextureSafe(nextUpSpellId)
             f.nextBtn.icon:SetTexture(nTex or PLACEHOLDER_TEX)
             f.nextBtn:Show()
+            PlayOneShot(f.nextBtn.popAnim)
             lastNextUpSpellId = nextUpSpellId
         end
     elseif lastNextUpSpellId ~= nil or f.nextBtn:IsShown() then
@@ -522,12 +676,13 @@ function RG:UpdateHudDisplay(nextSpellId, secondaryList, nextUpSpellId, afterSpe
         lastNextUpSpellId = nil
     end
 
-    -- 1+2 After slot
+    -- 1+2 After slot with micro-pop
     if hasAfter then
         if lastAfterSpellId ~= afterSpellId or not f.afterBtn:IsShown() then
             local aTex = RG.GetSpellTextureSafe(afterSpellId)
             f.afterBtn.icon:SetTexture(aTex or PLACEHOLDER_TEX)
             f.afterBtn:Show()
+            PlayOneShot(f.afterBtn.popAnim)
             lastAfterSpellId = afterSpellId
         end
     elseif lastAfterSpellId ~= nil or f.afterBtn:IsShown() then
@@ -551,7 +706,23 @@ function RG:UpdateHudDisplay(nextSpellId, secondaryList, nextUpSpellId, afterSpe
                 slot:SetBackdropBorderColor(r, g, b, 0.98)
                 slot.tag:SetText(KIND_TAGS[req.kind] or "")
                 slot.tag:SetTextColor(r, g, b)
+
+                local wasShown = slot:IsShown()
                 slot:Show()
+                if not wasShown then
+                    PlayOneShot(slot.popAnim)
+                end
+
+                if req.kind == "interrupt" or req.kind == "dispel" then
+                    if slot.urgentAnim and not slot.urgentAnim:IsPlaying() then
+                        slot.urgentAnim:Play()
+                    end
+                else
+                    if slot.urgentAnim and slot.urgentAnim:IsPlaying() then
+                        slot.urgentAnim:Stop()
+                    end
+                    slot:SetAlpha(1.0)
+                end
             else
                 slot:Hide()
             end

@@ -37,6 +37,14 @@ local WARRIOR = {
     specs = {},
 }
 
+local function TryGapCloser(ctx)
+    if not ctx.Near(8) then
+        if ctx.HasSpell(100) and not ctx.IsSpellOnCooldown(100, true) then return 100 end     -- Charge
+        if ctx.HasSpell(20252) and not ctx.IsSpellOnCooldown(20252, true) then return 20252 end -- Intercept
+    end
+    return nil
+end
+
 local function TrySlam(ctx)
     if ctx.HasSpell(1240193) and not ctx.IsSpellOnCooldown(1240193, true) then return 1240193 end -- Slam (Forever)
     if not ctx.IsSpellOnCooldown(1464, true) then return 1464 end                                 -- Slam (Classic)
@@ -45,6 +53,9 @@ end
 
 -- Spec 1: Arms
 WARRIOR.specs[1] = function(ctx)
+    local opener = TryGapCloser(ctx)
+    if opener then return opener end
+
     local aoe   = ctx.SmartAoe()
     local rage  = ctx.Power("rage")
     local hpPct = ctx.HealthPercent("target")
@@ -75,6 +86,9 @@ end
 
 -- Spec 2: Fury
 WARRIOR.specs[2] = function(ctx)
+    local opener = TryGapCloser(ctx)
+    if opener then return opener end
+
     local aoe   = ctx.SmartAoe()
     local rage  = ctx.Power("rage")
     local hpPct = ctx.HealthPercent("target")
@@ -97,6 +111,9 @@ end
 
 -- Spec 3: Protection
 WARRIOR.specs[3] = function(ctx)
+    local opener = TryGapCloser(ctx)
+    if opener then return opener end
+
     local aoe  = ctx.SmartAoe()
     local rage = ctx.Power("rage")
 

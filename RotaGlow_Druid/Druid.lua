@@ -48,6 +48,10 @@ local function EvaluateDruid(ctx)
 
     -- Bear Form (usually 1)
     if form == 1 then
+        if not ctx.Near(8) then
+            if ctx.HasSpell(1238122) and not ctx.IsSpellOnCooldown(1238122, true) then return 1238122 end -- Feral Charge (Forever)
+            if ctx.HasSpell(16979) and not ctx.IsSpellOnCooldown(16979, true) then return 16979 end     -- Feral Charge (Classic)
+        end
         if ctx.HasSpell(417141) and not ctx.IsSpellOnCooldown(417141, true) then
             ctx.GlowCooldown(417141, true) -- Berserk (Forever)
         end
@@ -66,6 +70,9 @@ local function EvaluateDruid(ctx)
     if form == 3 then
         local cp     = ctx.Power("combo_points")
         local energy = ctx.Power("energy")
+        if not ctx.Near(8) and ctx.HasSpell(414924) and not ctx.IsSpellOnCooldown(414924, true) then
+            return 414924 -- Feral Charge - Cat (Forever)
+        end
         if ctx.HasSpell(417141) and not ctx.IsSpellOnCooldown(417141, true) then
             ctx.GlowCooldown(417141, true) -- Berserk (Forever)
         end
