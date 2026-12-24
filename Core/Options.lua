@@ -416,7 +416,7 @@ function RG:RegisterOptionsPanel()
             if RG.RefreshHudLayout then RG:RefreshHudLayout() end
             RG:RefreshOptionsPanel()
         end),
-        bossOnlyCooldowns = CreateCheckbox(tab2, 286, -44, L("OPT_BOSS_CD", "Boss/Elite-Only CDs & Trinkets"), 230, function(v)
+        bossOnlyCooldowns = CreateCheckbox(tab2, 286, -44, L("OPT_BOSS_CD", "Boss/Elite-Only Major CDs (60s+)"), 230, function(v)
             RG:EnsureDB().bossOnlyCooldowns = v
             if RG.EvaluateRotation then RG:EvaluateRotation() end
             RG:RefreshOptionsPanel()
@@ -455,13 +455,13 @@ function RG:RegisterOptionsPanel()
             if RG.EvaluateRotation then RG:EvaluateRotation() end
             RG:RefreshOptionsPanel()
         end),
-        versionCheck = CreateCheckbox(tab2, 14, -132, L("OPT_VERSION_CHECK", "Version Update Alerts"), 220, function(v)
-            RG:EnsureDB().versionCheck = v
+        showDispels = CreateCheckbox(tab2, 14, -132, L("OPT_SHOW_DISPELS", "Auto-Dispel / Purge Highlights"), 225, function(v)
+            RG:EnsureDB().showDispels = v
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
             RG:RefreshOptionsPanel()
         end),
-        minimapShown = CreateCheckbox(tab2, 286, -132, L("OPT_MINIMAP_SHOW", "Show Minimap Button"), 220, function(v)
-            RG:EnsureDB().minimapShown = v
-            if RG.RefreshMinimapButton then RG:RefreshMinimapButton() end
+        versionCheck = CreateCheckbox(tab2, 286, -132, L("OPT_VERSION_CHECK", "Version Update Alerts"), 220, function(v)
+            RG:EnsureDB().versionCheck = v
             RG:RefreshOptionsPanel()
         end),
 
@@ -475,7 +475,7 @@ function RG:RegisterOptionsPanel()
             RG:RefreshOptionsPanel()
         end),
 
-        -- Tab 2: Floating Spell HUD
+        -- Tab 2: Floating Spell HUD & Minimap
         hudEnabled = CreateCheckbox(tab2, 14, -296, L("OPT_HUD_ENABLE", "Enable Floating Spell HUD"), 220, function(v)
             RG:EnsureDB().hudEnabled = v
             if RG.RefreshHudLayout then RG:RefreshHudLayout() end
@@ -491,6 +491,11 @@ function RG:RegisterOptionsPanel()
             RG:EnsureDB().hudShowSecondary = v
             if RG.RefreshHudLayout then RG:RefreshHudLayout() end
             if RG.EvaluateRotation then RG:EvaluateRotation() end
+            RG:RefreshOptionsPanel()
+        end),
+        minimapShown = CreateCheckbox(tab2, 286, -318, L("OPT_MINIMAP_SHOW", "Show Minimap Button"), 220, function(v)
+            RG:EnsureDB().minimapShown = v
+            if RG.RefreshMinimapButton then RG:RefreshMinimapButton() end
             RG:RefreshOptionsPanel()
         end),
     }
@@ -695,7 +700,7 @@ function RG:RegisterOptionsPanel()
     hudHdr:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -276); hudHdr:SetText("|cffE5B842" .. L("OPT_SEC_HUD", "Floating Spell HUD & Minimap") .. "|r")
 
     local resetHudBtn = CreateFrame("Button", nil, tab2, "UIPanelButtonTemplate")
-    resetHudBtn:SetSize(165, 22); resetHudBtn:SetPoint("TOPLEFT", tab2, "TOPLEFT", 288, -318)
+    resetHudBtn:SetSize(165, 20); resetHudBtn:SetPoint("TOPLEFT", tab2, "TOPLEFT", 395, -274)
     resetHudBtn:SetText(L("OPT_HUD_RESET", "Reset HUD Position"))
     resetHudBtn:SetScript("OnClick", function()
         if RG.ResetHudPosition then RG:ResetHudPosition() end

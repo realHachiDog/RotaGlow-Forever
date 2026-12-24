@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Advanced Rotation Intelligence (Clean-Room, Zero Bundled Libraries):**
+  - **Auto-Dispel / Purge / Spellsteal / Tranq Shot (`Core\CombatEngine.lua`, `Core\HudFrame.lua`):** Secret-safe target helpful-aura scanner flags removable `Magic`, stealable, and `Enrage` buffs (`Purge`, `Dispel Magic`, `Spellsteal`, `Devour Magic`, `Tranquilizing Shot`, `Soothe`) with Electric Cyan glow and `PURGE` HUD slot (`/rg dispels on|off`).
+  - **Resource `POOL` Indicator (`Core\CombatEngine.lua`, `Core\HudFrame.lua`):** Supports `return "POOL", spellId`, `ctx.Pool(true)`, and automatic starved-in-combat pooling with an amber `POOL` overlay badge on the HUD main icon.
+  - **Short (`<60s`) vs. Long (`≥60s`) Cooldown Distinction (`Core\GlowEngine.lua`):** `Boss/Elite-Only Major CDs (60s+)` now lets short tactical cooldowns glow on trash while reserving major `≥60s` CDs, trinkets, and offensive potions for Boss/Elite or `TTD ≥ 25s` fights.
+  - **Passive Masque Skin Support (`Core\HudFrame.lua`):** Zero-lib runtime detection via `LibStub:GetLibrary("Masque", true)` automatically skins HUD icons when Masque is installed.
 - **Clean-Room Tactical Intelligence & Forever `16001` Spell ID Audit (Zero External Libraries, All Rights Reserved):**
   - **Time-To-Die (TTD) & Boss/Elite Detection (`Core\CombatEngine.lua`):** Smoothed target TTD estimator (`ctx.TimeToDie()`, `ctx.IsBossOrElite()`) prevents wasting long DoTs, curses, CDs, and trinkets on short-lived quest/trash mobs without needing separate leveling rotations.
   - **Boss/Elite-Only CDs & Trinkets (`bosscd`):** Optional toggle to reserve offensive cooldowns, trinkets, and offensive potions for Boss/Elite targets or fights with TTD ≥ 25s.

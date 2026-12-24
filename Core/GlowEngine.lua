@@ -160,7 +160,7 @@ local function ComputeSmartColor(spellId, overlayType)
     local key = "default"
     if IsSpellProcced(spellId) then
         key = "proc"
-    elseif overlayType == "interrupt" then
+    elseif overlayType == "interrupt" or overlayType == "dispel" then
         key = "interrupt"
     elseif overlayType == "trinket" or overlayType == "cooldown" or GetBaseCooldownMs(spellId) >= 20000 then
         key = "cooldown"
@@ -1021,7 +1021,7 @@ function RG:HideAllGlows(includeBuffs, includeExternal)
         WipeTable(activeWeaponButtons)
     end
     if self.UpdateHudDisplay and not RG:EnsureDB().enabled then
-        self:UpdateHudDisplay(nil, nil, nil, nil)
+        self:UpdateHudDisplay(nil, nil, nil, nil, false)
     end
 end
 
@@ -1057,15 +1057,13 @@ end
 local desiredRotScratch = {}
 local desiredSecScratch = {}
 local filteredSecScratch = {}
-function RG:ApplyRotationGlows(nextSpellId, secondaryList, secondSpellId, thirdSpellId)
+function RG:ApplyRotationGlows(nextSpellId, secondaryList, secondSpellId, thirdSpellId, isPooling)
     local cfg = RG:EnsureDB()
 
-    -- Filter secondary recommendations by granular toggles & Boss-Only CD filter
-    local allowOffCD = cfg.showCooldowns and (
-        (not cfg.bossOnlyCooldowns)
+    -- Short (<60s) vs Long (>=60s) cooldown distinction for Boss-Only CD filter
+    local isMajorFight = (not cfg.bossOnlyCooldowns)
         or (RG.IsTargetBossOrElite and RG:IsTargetBossOrElite())
         or (RG.GetTargetTTD and RG:GetTargetTTD() >= 25)
-    )
     WipeTable(filteredSecScratch)
     if type(secondaryList) == "table" then
         for i = 1, #secondaryList do
@@ -1073,11 +1071,20 @@ function RG:ApplyRotationGlows(nextSpellId, secondaryList, secondSpellId, thirdS
             if req and req.kind then
                 local allow = false
                 if req.kind == "cooldown" then
-                    allow = allowOffCD and true or false
+                    if cfg.showCooldowns then
+                        if isMajorFight then
+                            allow = true
+                        else
+                            local cdMs = GetBaseCooldownMs(req.spellId)
+                            allow = (cdMs > 0 and cdMs < 60000)
+                        end
+                    end
                 elseif req.kind == "defensive" then
                     allow = cfg.showDefensives and true or false
                 elseif req.kind == "interrupt" then
                     allow = cfg.showInterrupts and true or false
+                elseif req.kind == "dispel" then
+                    allow = cfg.showDispels and true or false
                 elseif req.kind == "trinket" then
                     allow = cfg.showTrinkets and true or false
                 elseif req.kind == "consumable" then
@@ -1096,7 +1103,7 @@ function RG:ApplyRotationGlows(nextSpellId, secondaryList, secondSpellId, thirdS
 
     -- Always update the Floating Spell HUD (even when bar glows are disabled!)
     if self.UpdateHudDisplay then
-        self:UpdateHudDisplay(primarySpellId, filteredSecScratch, nextUpId, afterId)
+        self:UpdateHudDisplay(primarySpellId, filteredSecScratch, nextUpId, afterId, isPooling and true or false)
     end
 
     if cfg.disableBarGlow then
@@ -1692,6 +1699,7 @@ function PublicAPI:GetSettings()
         showCooldowns = cfg.showCooldowns,
         showDefensives = cfg.showDefensives,
         showInterrupts = cfg.showInterrupts,
+        showDispels = cfg.showDispels,
         showTrinkets = cfg.showTrinkets,
         showConsumables = cfg.showConsumables,
         forceSingleTarget = cfg.forceSingleTarget,

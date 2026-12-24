@@ -104,6 +104,18 @@ local CLASS_INTERRUPTS = {
     PALADIN = {},
 }
 
+local CLASS_MAGIC_DISPELS = {
+    SHAMAN  = { 370 },   -- Purge
+    PRIEST  = { 527 },   -- Dispel Magic
+    MAGE    = { 30449 }, -- Spellsteal
+    WARLOCK = { 19505 }, -- Devour Magic
+}
+
+local CLASS_ENRAGE_DISPELS = {
+    HUNTER = { 19801 }, -- Tranquilizing Shot
+    DRUID  = { 2908 },  -- Soothe
+}
+
 -- Curated Forever / Classic combat consumable rules (checked O(bar items) only)
 local CONSUMABLE_RULES = {
     -- Healing potions & Healthstones (HP < 35%)
@@ -667,6 +679,33 @@ function RG:IsTargetCastingInterruptible()
     return false
 end
 
+function RG:GetTargetDispelNeed()
+    if not IsTargetAliveEnemy() or not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then
+        return false, false
+    end
+    local needMagic, needEnrage = false, false
+    for i = 1, 40 do
+        local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "target", i, "HELPFUL")
+        if not ok or not aura then break end
+        if not IsSecretValue(aura) and type(aura) == "table" then
+            if not needMagic then
+                if not IsSecretValue(aura.isStealable) and aura.isStealable == true then
+                    needMagic = true
+                elseif not IsSecretValue(aura.dispelName) and aura.dispelName == "Magic" then
+                    needMagic = true
+                end
+            end
+            if not needEnrage then
+                if not IsSecretValue(aura.dispelName) and aura.dispelName == "Enrage" then
+                    needEnrage = true
+                end
+            end
+            if needMagic and needEnrage then break end
+        end
+    end
+    return needMagic, needEnrage
+end
+
 local function GetItemSpellIdSafe(itemId)
     if type(itemId) ~= "number" then return nil, false end
     if C_Item and C_Item.GetItemSpell then
@@ -859,6 +898,7 @@ end
 
 -- MaxDps-compatible formula context (works with both ctx:Method() and ctx.Method())
 local pendingSecondary = {}
+local pendingPool = false
 local function AddSecondary(kind, spellId, enable)
     if simulatingNext then return end
     if enable == false or type(spellId) ~= "number" then return end
@@ -906,6 +946,13 @@ ctx.GlowDefensive           = MakeCtxFn(function(spellId, enable) AddSecondary("
 ctx.GlowDefensiveHPMidnight = ctx.GlowDefensive
 ctx.GlowInterrupt           = MakeCtxFn(function(spellId, enable) AddSecondary("interrupt", spellId, enable) end)
 ctx.CanInterrupt            = MakeCtxFn(function() return RG:IsTargetCastingInterruptible() end)
+ctx.CanDispelMagic          = MakeCtxFn(function() local m = RG:GetTargetDispelNeed(); return m end)
+ctx.CanDispelEnrage         = MakeCtxFn(function() local _, e = RG:GetTargetDispelNeed(); return e end)
+ctx.GlowDispel              = MakeCtxFn(function(spellId, enable) AddSecondary("dispel", spellId, enable) end)
+ctx.Pool                    = MakeCtxFn(function(enable)
+    if simulatingNext then return end
+    pendingPool = (enable ~= false)
+end)
 ctx.IsTargetImmune          = MakeCtxFn(function(spellId) return RG:IsSpellImmuneOnTarget(spellId) end)
 ctx.CreatureType            = MakeCtxFn(function() return RG:GetTargetCreatureType() end)
 ctx.TimeToDie               = MakeCtxFn(function() return RG:GetTargetTTD() end)
@@ -930,7 +977,7 @@ function RG:EvaluateRotation()
     if not cfg.enabled or (not customFn and not self.activeClass) then
         if self.ClearRotationGlows then self:ClearRotationGlows() end
         if self.ClearSecondaryGlows then self:ClearSecondaryGlows() end
-        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil, nil) end
+        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil, nil, false) end
         return
     end
     if not ShouldEvaluateRotation() then
@@ -941,7 +988,7 @@ function RG:EvaluateRotation()
         end
         if self.ClearRotationGlows then self:ClearRotationGlows() end
         if self.ClearSecondaryGlows then self:ClearSecondaryGlows() end
-        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil, nil) end
+        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil, nil, false) end
         return
     end
 
@@ -951,7 +998,8 @@ function RG:EvaluateRotation()
     if type(activeFn) ~= "function" then return end
 
     WipeTable(pendingSecondary)
-    local ok, nextSpellId = pcall(activeFn, ctx)
+    pendingPool = false
+    local ok, nextSpellId, poolSpellId = pcall(activeFn, ctx)
     if not ok then
         local now = GetTime()
         if (now - lastErrorAt) > 10 then
@@ -961,8 +1009,20 @@ function RG:EvaluateRotation()
         return
     end
 
+    local primaryId = nil
+    if nextSpellId == "POOL" then
+        pendingPool = true
+        primaryId = (type(poolSpellId) == "number") and poolSpellId or (self.activeClass and self.activeClass.starvedSpell) or nil
+    elseif type(nextSpellId) == "number" then
+        primaryId = nextSpellId
+    end
+
+    local inCombat = (UnitAffectingCombat and UnitAffectingCombat("player")) or false
+    if primaryId == nil and inCombat and self:IsStarved() then
+        pendingPool = true
+    end
+
     -- Dry-run 1+1 / 1+2 lookahead for the HUD queue (zero side effects)
-    local primaryId = (type(nextSpellId) == "number") and nextSpellId or nil
     local secondSpellId = nil
     local thirdSpellId = nil
     local qSize = cfg.hudQueueSize or 2
@@ -1006,7 +1066,33 @@ function RG:EvaluateRotation()
         end
     end
 
-    local inCombat = (UnitAffectingCombat and UnitAffectingCombat("player")) or false
+    -- Automatic offensive dispel / purge / spellsteal / tranq shot detection
+    if cfg.showDispels and not ListHasKind(pendingSecondary, "dispel") then
+        local needMagic, needEnrage = self:GetTargetDispelNeed()
+        if needMagic and cf and CLASS_MAGIC_DISPELS[cf] then
+            local list = CLASS_MAGIC_DISPELS[cf]
+            for i = 1, #list do
+                local sid = list[i]
+                local usableOnUi = self:HasSpellOnBars(sid) or (cfg.hudEnabled and self:IsSpellKnownByNameOrId(sid))
+                if usableOnUi and not self:IsSpellOnCooldown(sid, true) then
+                    pendingSecondary[#pendingSecondary + 1] = { kind = "dispel", spellId = sid }
+                    break
+                end
+            end
+        end
+        if needEnrage and cf and CLASS_ENRAGE_DISPELS[cf] and not ListHasKind(pendingSecondary, "dispel") then
+            local list = CLASS_ENRAGE_DISPELS[cf]
+            for i = 1, #list do
+                local sid = list[i]
+                local usableOnUi = self:HasSpellOnBars(sid) or (cfg.hudEnabled and self:IsSpellKnownByNameOrId(sid))
+                if usableOnUi and not self:IsSpellOnCooldown(sid, true) then
+                    pendingSecondary[#pendingSecondary + 1] = { kind = "dispel", spellId = sid }
+                    break
+                end
+            end
+        end
+    end
+
     if inCombat then
         if cfg.showTrinkets then
             AppendReadyTrinkets(pendingSecondary, cfg)
@@ -1017,7 +1103,7 @@ function RG:EvaluateRotation()
     end
 
     if self.ApplyRotationGlows then
-        self:ApplyRotationGlows(primaryId, pendingSecondary, secondSpellId, thirdSpellId)
+        self:ApplyRotationGlows(primaryId, pendingSecondary, secondSpellId, thirdSpellId, pendingPool)
     end
 end
 
@@ -1029,7 +1115,7 @@ function RG:StopRotationLoop()
     rotTicker = nil
     if self.ClearRotationGlows then self:ClearRotationGlows() end
     if self.ClearSecondaryGlows then self:ClearSecondaryGlows() end
-    if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil, nil) end
+    if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil, nil, false) end
 end
 
 function RG:StartRotationLoop()
@@ -1193,7 +1279,7 @@ ceEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ResetTTD()
         RG:ClearRotationGlows()
         RG:ClearSecondaryGlows()
-        if RG.UpdateHudDisplay then RG:UpdateHudDisplay(nil, nil, nil, nil) end
+        if RG.UpdateHudDisplay then RG:UpdateHudDisplay(nil, nil, nil, nil, false) end
     elseif event == "PLAYER_TOTEM_UPDATE" then
         if type(arg1) == "number" and not IsSecretValue(arg1) and type(legacyGetTotemInfo) == "function" then
             local ok, _, name = pcall(legacyGetTotemInfo, arg1)

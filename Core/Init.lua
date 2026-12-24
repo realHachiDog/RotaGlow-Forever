@@ -74,6 +74,7 @@ RG.DEFAULTS = {
     showCooldowns      = true,
     showDefensives     = true,
     showInterrupts     = true,
+    showDispels        = true,
     showTrinkets       = true,
     showConsumables    = false,
     forceSingleTarget  = false,
@@ -294,6 +295,7 @@ function RG:EnsureDB()
     end
     db.showSecondary = (db.showCooldowns or db.showDefensives) and true or false
     if db.showInterrupts == nil then db.showInterrupts = RG.DEFAULTS.showInterrupts end
+    if db.showDispels == nil then db.showDispels = RG.DEFAULTS.showDispels end
     if db.showTrinkets == nil then db.showTrinkets = RG.DEFAULTS.showTrinkets end
     if db.showConsumables == nil then db.showConsumables = RG.DEFAULTS.showConsumables end
     if db.forceSingleTarget == nil then db.forceSingleTarget = RG.DEFAULTS.forceSingleTarget end
@@ -973,6 +975,15 @@ local function HandleSlash(msg)
         else
             RG.Print("Usage: /rg interrupts on|off")
         end
+    elseif cmd == "dispels" or cmd == "purge" then
+        if arg == "on" or arg == "off" then
+            cfg.showDispels = (arg == "on")
+        else
+            cfg.showDispels = not cfg.showDispels
+        end
+        if RG.EvaluateRotation then RG:EvaluateRotation() end
+        if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+        RG.Print("Auto-Dispel / Purge highlights: " .. OnOffFlag(cfg.showDispels))
     elseif cmd == "trinkets" then
         if arg == "on" or arg == "off" then
             cfg.showTrinkets = (arg == "on")
@@ -1022,7 +1033,7 @@ local function HandleSlash(msg)
         local customTag = isCustom and " |cffFFD933[Custom]|r" or ""
         local modTxt = RG.activeClass and ("|cff38D975" .. cf .. "/" .. specName .. "|r" .. customTag) or ("|cffF56565no module (" .. cf .. ")|r" .. customTag)
         RG.Print(string.format("v%s | %s | Module: %s | Style: %s | Color: %s | Scale: %.2fx | Tick: %.2fs", RG.version, OnOffFlag(cfg.enabled), modTxt, cfg.style, cfg.colorMode, cfg.scale, cfg.interval))
-        RG.Print("Commands: /rg on|off | pause | mode | bosscd | hp | mana | style | color | scale | interval | st | targets | hud | barglow | cdonly | combat | cooldowns | defensives | interrupts | trinkets | consumables | immune | minimap | version | tooltip | buffs | weapon | range | target | custom | preview | debug | options")
+        RG.Print("Commands: /rg on|off | pause | mode | bosscd | hp | mana | style | color | scale | interval | st | targets | hud | barglow | cdonly | combat | cooldowns | defensives | interrupts | dispels | trinkets | consumables | immune | minimap | version | tooltip | buffs | weapon | range | target | custom | preview | debug | options")
     end
 end
 

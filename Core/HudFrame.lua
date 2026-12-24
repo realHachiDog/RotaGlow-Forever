@@ -14,6 +14,7 @@ local HUD_OVERLAY_ID  = "_rg_hud_main"
 
 local PRIORITY_ORDER = {
     interrupt  = 1,
+    dispel     = 1.5,
     defensive  = 2,
     cooldown   = 3,
     trinket    = 4,
@@ -22,6 +23,7 @@ local PRIORITY_ORDER = {
 
 local KIND_TAGS = {
     interrupt  = "INT",
+    dispel     = "PURGE",
     defensive  = "DEF",
     cooldown   = "CD",
     trinket    = "TRK",
@@ -30,6 +32,7 @@ local KIND_TAGS = {
 
 local KIND_COLOR_KEYS = {
     interrupt  = "interrupt",
+    dispel     = "interrupt",
     defensive  = "buff",
     cooldown   = "cooldown",
     trinket    = "cooldown",
@@ -152,6 +155,21 @@ local function EnsureHudFrame()
     badge:SetText("")
     mainBtn.badge = badge
 
+    local poolBg = mainBtn:CreateTexture(nil, "OVERLAY", nil, 6)
+    poolBg:SetPoint("LEFT", mainBtn, "LEFT", 2, 0)
+    poolBg:SetPoint("RIGHT", mainBtn, "RIGHT", -2, 0)
+    poolBg:SetHeight(16)
+    poolBg:SetColorTexture(0.04, 0.06, 0.10, 0.86)
+    poolBg:Hide()
+    mainBtn.poolBg = poolBg
+
+    local poolLbl = mainBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    poolLbl:SetPoint("CENTER", poolBg, "CENTER", 0, 0)
+    poolLbl:SetTextColor(1.0, 0.82, 0.20)
+    poolLbl:SetText(L["HUD_POOL_TAG"] or "POOL")
+    poolLbl:Hide()
+    mainBtn.poolLbl = poolLbl
+
     f.mainBtn = mainBtn
 
     -- 1+1 "Next Up" lookahead icon
@@ -234,6 +252,33 @@ local function EnsureHudFrame()
 
     f:Hide()
     hudFrame = f
+
+    -- Passive zero-library Masque skinning (auto-detects if user has Masque installed)
+    local ls = rawget(_G, "LibStub")
+    if type(ls) == "table" and type(ls.GetLibrary) == "function" then
+        local okM, msq = pcall(ls.GetLibrary, ls, "Masque", true)
+        if okM and type(msq) == "table" and type(msq.Group) == "function" then
+            local okG, grp = pcall(msq.Group, msq, "RotaGlow", "Floating Spell HUD")
+            if okG and type(grp) == "table" and type(grp.AddButton) == "function" then
+                local skinned = false
+                if pcall(grp.AddButton, grp, mainBtn, { Icon = mainBtn.icon, Cooldown = mainBtn.cd }) then
+                    mainBtn:SetBackdrop(nil)
+                    skinned = true
+                end
+                if pcall(grp.AddButton, grp, nextBtn, { Icon = nextBtn.icon }) then
+                    nextBtn:SetBackdrop(nil)
+                end
+                if pcall(grp.AddButton, grp, afterBtn, { Icon = afterBtn.icon }) then
+                    afterBtn:SetBackdrop(nil)
+                end
+                for i = 1, 3 do
+                    pcall(grp.AddButton, grp, f.sideSlots[i], { Icon = f.sideSlots[i].icon })
+                end
+                f.masqueGroup = skinned and grp or nil
+            end
+        end
+    end
+
     return f
 end
 
@@ -340,7 +385,7 @@ local function CompareSidePriority(a, b)
     return pa < pb
 end
 
-function RG:UpdateHudDisplay(nextSpellId, secondaryList, nextUpSpellId, afterSpellId)
+function RG:UpdateHudDisplay(nextSpellId, secondaryList, nextUpSpellId, afterSpellId, isPooling)
     local cfg = RG:EnsureDB()
     if not hudFrame then
         if not cfg.hudEnabled then return end
@@ -351,6 +396,8 @@ function RG:UpdateHudDisplay(nextSpellId, secondaryList, nextUpSpellId, afterSpe
     if not cfg.enabled or not cfg.hudEnabled then
         if f:IsShown() then
             self:HideGlow(f.mainBtn, HUD_OVERLAY_ID)
+            f.mainBtn.poolBg:Hide()
+            f.mainBtn.poolLbl:Hide()
             f.nextBtn:Hide()
             f.afterBtn:Hide()
             f.dragLbl:Hide()
@@ -395,9 +442,10 @@ function RG:UpdateHudDisplay(nextSpellId, secondaryList, nextUpSpellId, afterSpe
 
     local qSize = cfg.hudQueueSize or 2
     local hasMain  = (type(nextSpellId) == "number")
+    local hasPool  = (isPooling == true) and (not cfg.cdOnlyMode)
     local hasNext  = (qSize >= 2) and (not cfg.cdOnlyMode) and (type(nextUpSpellId) == "number")
     local hasAfter = (qSize >= 3) and (not cfg.cdOnlyMode) and (type(afterSpellId) == "number")
-    local hasAny   = hasMain or (sideCount > 0)
+    local hasAny   = hasMain or hasPool or (sideCount > 0)
 
     if not hasAny then
         if lastMainSpellId ~= nil then
@@ -406,6 +454,8 @@ function RG:UpdateHudDisplay(nextSpellId, secondaryList, nextUpSpellId, afterSpe
             f.mainBtn.hotkey:SetText("")
             lastMainSpellId = nil
         end
+        f.mainBtn.poolBg:Hide()
+        f.mainBtn.poolLbl:Hide()
         if lastNextUpSpellId ~= nil then
             f.nextBtn:Hide()
             lastNextUpSpellId = nil
@@ -436,7 +486,7 @@ function RG:UpdateHudDisplay(nextSpellId, secondaryList, nextUpSpellId, afterSpe
     if hasMain then
         local tex = RG.GetSpellTextureSafe(nextSpellId)
         f.mainBtn.icon:SetTexture(tex or PLACEHOLDER_TEX)
-        f.mainBtn.icon:SetAlpha(1.0)
+        f.mainBtn.icon:SetAlpha(hasPool and 0.72 or 1.0)
         local hk = RG.GetHotkeyForSpell and RG:GetHotkeyForSpell(nextSpellId) or nil
         f.mainBtn.hotkey:SetText(hk or "")
         ApplySpellCooldownToWidget(f.mainBtn.cd, nextSpellId)
@@ -451,11 +501,15 @@ function RG:UpdateHudDisplay(nextSpellId, secondaryList, nextUpSpellId, afterSpe
             self:HideGlow(f.mainBtn, HUD_OVERLAY_ID)
             lastMainSpellId = nil
         end
-        f.mainBtn.icon:SetTexture(PLACEHOLDER_TEX)
-        f.mainBtn.icon:SetAlpha(cfg.cdOnlyMode and 0.35 or 0.50)
+        local poolTex = hasPool and RG.activeClass and RG.activeClass.starvedSpell and RG.GetSpellTextureSafe(RG.activeClass.starvedSpell) or nil
+        f.mainBtn.icon:SetTexture(poolTex or PLACEHOLDER_TEX)
+        f.mainBtn.icon:SetAlpha(hasPool and 0.62 or (cfg.cdOnlyMode and 0.35 or 0.50))
         f.mainBtn.hotkey:SetText("")
         f.mainBtn.cd:Hide()
     end
+
+    f.mainBtn.poolBg:SetShown(hasPool)
+    f.mainBtn.poolLbl:SetShown(hasPool)
 
     -- 1+1 Next Up slot
     if hasNext then
