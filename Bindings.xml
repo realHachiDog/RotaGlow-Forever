@@ -1,0 +1,11 @@
+<Bindings>
+    <Binding name="ROTAGLOW_TOGGLE_ST" header="ROTAGLOW" category="ADDONS">
+        RotaGlow_ToggleForceST()
+    </Binding>
+    <Binding name="ROTAGLOW_TOGGLE_ENABLED" category="ADDONS">
+        RotaGlow_ToggleEnabled()
+    </Binding>
+    <Binding name="ROTAGLOW_TOGGLE_CDONLY" category="ADDONS">
+        RotaGlow_ToggleCDOnly()
+    </Binding>
+</Bindings>

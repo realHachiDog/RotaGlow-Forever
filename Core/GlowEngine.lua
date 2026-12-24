@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Hachi (realHachiDog). All Rights Reserved.
 -- RotaGlow - Core\GlowEngine.lua
 -- GPU-accelerated glow renderer (10 styles + Shimmer mix), Smart/OOR colors,
 -- Missing Self-Buff & Weapon Buff reminders, and public _G.RotaGlowAPI
@@ -159,8 +160,12 @@ local function ComputeSmartColor(spellId, overlayType)
     local key = "default"
     if IsSpellProcced(spellId) then
         key = "proc"
-    elseif overlayType == "cooldown" or GetBaseCooldownMs(spellId) >= 20000 then
+    elseif overlayType == "interrupt" then
+        key = "interrupt"
+    elseif overlayType == "trinket" or overlayType == "cooldown" or GetBaseCooldownMs(spellId) >= 20000 then
         key = "cooldown"
+    elseif overlayType == "consumable" then
+        key = "buff"
     elseif IsClassDot(spellId) then
         key = "debuff"
     elseif overlayType == "defensive" or overlayType == "buff" then
@@ -1015,6 +1020,9 @@ function RG:HideAllGlows(includeBuffs, includeExternal)
         WipeTable(activeBuffButtons)
         WipeTable(activeWeaponButtons)
     end
+    if self.UpdateHudDisplay and not RG:EnsureDB().enabled then
+        self:UpdateHudDisplay(nil, nil)
+    end
 end
 
 function RG:ClearRotationGlows()
@@ -1048,12 +1056,53 @@ end
 -- Diff-based rotation & secondary highlight update (zero flicker!)
 local desiredRotScratch = {}
 local desiredSecScratch = {}
+local filteredSecScratch = {}
 function RG:ApplyRotationGlows(nextSpellId, secondaryList)
+    local cfg = RG:EnsureDB()
+
+    -- Filter secondary recommendations by granular toggles
+    WipeTable(filteredSecScratch)
+    if type(secondaryList) == "table" then
+        for i = 1, #secondaryList do
+            local req = secondaryList[i]
+            if req and req.kind then
+                local allow = false
+                if req.kind == "cooldown" then
+                    allow = cfg.showCooldowns and true or false
+                elseif req.kind == "defensive" then
+                    allow = cfg.showDefensives and true or false
+                elseif req.kind == "interrupt" then
+                    allow = cfg.showInterrupts and true or false
+                elseif req.kind == "trinket" then
+                    allow = cfg.showTrinkets and true or false
+                elseif req.kind == "consumable" then
+                    allow = cfg.showConsumables and true or false
+                end
+                if allow then
+                    filteredSecScratch[#filteredSecScratch + 1] = req
+                end
+            end
+        end
+    end
+
+    local primarySpellId = (not cfg.cdOnlyMode and type(nextSpellId) == "number") and nextSpellId or nil
+
+    -- Always update the Floating Spell HUD (even when bar glows are disabled!)
+    if self.UpdateHudDisplay then
+        self:UpdateHudDisplay(primarySpellId, filteredSecScratch)
+    end
+
+    if cfg.disableBarGlow then
+        self:ClearRotationGlows()
+        self:ClearSecondaryGlows()
+        return
+    end
+
     WipeTable(desiredRotScratch)
-    if type(nextSpellId) == "number" then
-        local btns = self:GetButtonsForSpell(nextSpellId)
+    if primarySpellId then
+        local btns = self:GetButtonsForSpell(primarySpellId)
         for i = 1, #btns do
-            desiredRotScratch[btns[i]] = nextSpellId
+            desiredRotScratch[btns[i]] = primarySpellId
         end
     end
 
@@ -1079,19 +1128,21 @@ function RG:ApplyRotationGlows(nextSpellId, secondaryList)
         end
     end
 
-    -- Secondary glows (offensive cooldowns / defensives / interrupts)
+    -- Secondary glows (offensive cooldowns / defensives / interrupts / trinkets / consumables)
     WipeTable(desiredSecScratch)
-    local cfg = RG:EnsureDB()
-    if cfg.showSecondary and type(secondaryList) == "table" then
-        for i = 1, #secondaryList do
-            local req = secondaryList[i]
-            if req and type(req.spellId) == "number" then
-                local btns = self:GetButtonsForSpell(req.spellId)
-                for b = 1, #btns do
-                    local btn = btns[b]
-                    if not desiredRotScratch[btn] then
-                        desiredSecScratch[btn] = req
-                    end
+    for i = 1, #filteredSecScratch do
+        local req = filteredSecScratch[i]
+        local btns = nil
+        if (req.itemId or req.slotId) and self.GetButtonsForItem then
+            btns = self:GetButtonsForItem(req.itemId, req.slotId, req.spellId)
+        elseif type(req.spellId) == "number" then
+            btns = self:GetButtonsForSpell(req.spellId)
+        end
+        if btns then
+            for b = 1, #btns do
+                local btn = btns[b]
+                if not desiredRotScratch[btn] then
+                    desiredSecScratch[btn] = req
                 end
             end
         end
@@ -1628,6 +1679,20 @@ function PublicAPI:GetSettings()
         missingBuffs = cfg.missingBuffs, weaponBuffs = cfg.weaponBuffs,
         rangeIndicator = cfg.rangeIndicator, showSecondary = cfg.showSecondary,
         interval = cfg.interval,
+        disableBarGlow = cfg.disableBarGlow,
+        combatOnly = cfg.combatOnly,
+        cdOnlyMode = cfg.cdOnlyMode,
+        showCooldowns = cfg.showCooldowns,
+        showDefensives = cfg.showDefensives,
+        showInterrupts = cfg.showInterrupts,
+        showTrinkets = cfg.showTrinkets,
+        showConsumables = cfg.showConsumables,
+        forceSingleTarget = cfg.forceSingleTarget,
+        forceTargetCount = cfg.forceTargetCount,
+        hudEnabled = cfg.hudEnabled,
+        hudLocked = cfg.hudLocked,
+        hudSize = cfg.hudSize,
+        showSpellIdTooltip = cfg.showSpellIdTooltip,
     }
 end
 function PublicAPI:ResolveSmartColor(spellId, overlayType) return ComputeSmartColor(spellId, overlayType) end

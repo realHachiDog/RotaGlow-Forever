@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Hachi (realHachiDog). All Rights Reserved.
 -- RotaGlow - Core\ActionBars.lua
 -- Universal cached spellbook & action bar scanner (Zero bundled external libraries)
 -- Supports Blizzard UI, Bartender4, Dominos, ElvUI, ButtonForge, SVUI_ActionBars,
@@ -38,6 +39,7 @@ RG.knownSpellIds      = {} -- [spellId] = true
 RG.buttonsBySpellId   = {} -- [spellId] = { btn1, ... }
 RG.buttonsBySpellName = {} -- [normName] = { btn1, ... }
 RG.buttonsByItemId    = {} -- [itemId] = { btn1, ... }
+RG.buttonsBySlot      = {} -- [slotId] = { btn1, ... } (e.g. 13, 14 trinkets)
 RG.spellIdByButton    = {} -- [btn] = spellId
 RG.macroTextByButton  = {} -- [btn] = lowercased macro name + body
 
@@ -333,6 +335,7 @@ function RG:RebuildActionBarCache(force)
     WipeTable(self.buttonsBySpellId)
     WipeTable(self.buttonsBySpellName)
     WipeTable(self.buttonsByItemId)
+    WipeTable(self.buttonsBySlot)
     WipeTable(self.spellIdByButton)
     WipeTable(self.macroTextByButton)
 
@@ -386,7 +389,14 @@ function RG:RebuildActionBarCache(force)
                 local partA = (not IsSecretValue(mName) and type(mName) == "string") and mName or ""
                 local partB = (not IsSecretValue(mBody) and type(mBody) == "string") and mBody or ""
                 if partA ~= "" or partB ~= "" then
-                    self.macroTextByButton[btn] = string.lower(partA .. " " .. partB)
+                    local lower = string.lower(partA .. " " .. partB)
+                    self.macroTextByButton[btn] = lower
+                    if string.find(lower, "/use[^\n]*%f[%d]13%f[%D]") then
+                        AddUniqueButton(self.buttonsBySlot, 13, btn)
+                    end
+                    if string.find(lower, "/use[^\n]*%f[%d]14%f[%D]") then
+                        AddUniqueButton(self.buttonsBySlot, 14, btn)
+                    end
                 end
             end
         end
@@ -504,6 +514,55 @@ end
 function RG:HasSpellOnBars(spellId)
     local btns = self:GetButtonsForSpell(spellId)
     return btns and #btns > 0
+end
+
+local itemBtnsScratch = {}
+local itemBtnsSeen    = {}
+function RG:GetButtonsForItem(itemId, slotId, spellId)
+    if barCacheDirty then self:RebuildActionBarCache() end
+    WipeTable(itemBtnsScratch)
+    WipeTable(itemBtnsSeen)
+
+    local function collect(list)
+        if not list then return end
+        for i = 1, #list do
+            local b = list[i]
+            if b and not itemBtnsSeen[b] then
+                itemBtnsSeen[b] = true
+                itemBtnsScratch[#itemBtnsScratch + 1] = b
+            end
+        end
+    end
+
+    if type(itemId) == "number" then
+        collect(self.buttonsByItemId[itemId])
+    end
+    if type(slotId) == "number" then
+        collect(self.buttonsBySlot[slotId])
+    end
+    if type(spellId) == "number" then
+        collect(self:GetButtonsForSpell(spellId))
+    end
+    return (#itemBtnsScratch > 0) and itemBtnsScratch or emptyList
+end
+
+function RG:GetHotkeyForSpell(spellId)
+    local btns = self:GetButtonsForSpell(spellId)
+    if not btns or #btns == 0 then return nil end
+    local btn = btns[1]
+    local hk = btn and btn.HotKey
+    if not (hk and hk.GetText) then return nil end
+    local ok, text = pcall(hk.GetText, hk)
+    if not ok or IsSecretValue(text) or type(text) ~= "string" then return nil end
+    if text == "" or text == (rawget(_G, "RANGE_INDICATOR") or "●") then return nil end
+    local short = string.upper(text)
+    short = string.gsub(short, "SHIFT%-", "S-")
+    short = string.gsub(short, "CTRL%-", "C-")
+    short = string.gsub(short, "ALT%-", "A-")
+    short = string.gsub(short, "MOUSE WHEEL UP", "MWU")
+    short = string.gsub(short, "MOUSE WHEEL DOWN", "MWD")
+    short = string.gsub(short, "BUTTON", "M")
+    return short
 end
 
 function RG:GetButtonsMatchingTokens(tokens, ignoreCreate)

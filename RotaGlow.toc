@@ -11,6 +11,8 @@
 Core\Init.lua
 Core\ActionBars.lua
 Core\GlowEngine.lua
+Core\HudFrame.lua
 Core\CombatEngine.lua
+Core\TooltipID.lua
 Core\CustomSandbox.lua
 Core\Options.lua

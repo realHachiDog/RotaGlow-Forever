@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Hachi (realHachiDog). All Rights Reserved.
 -- RotaGlow - Core\Init.lua
 -- Namespace, SavedVariables, shared utilities, class module registry & slash commands
 -- Pure Lua 5.1 / WoW: Forever (16001) - Zero external libraries
@@ -43,38 +44,61 @@ RG.VALID_COLOR_MODES = {
 }
 
 RG.DEFAULT_SMART_COLORS = {
-    default  = { 1.00, 0.85, 0.20 }, -- Gold (Rotation)
-    proc     = { 1.00, 0.12, 0.08 }, -- Red (Proc)
-    cooldown = { 1.00, 1.00, 1.00 }, -- White (Cooldown)
-    debuff   = { 0.65, 0.30, 1.00 }, -- Purple (Debuff / DoT)
-    buff     = { 0.20, 0.55, 1.00 }, -- Blue (Buff / Missing Self-Buff)
-    weapon   = { 1.00, 0.55, 0.10 }, -- Orange (Missing Weapon Buff)
-    oor      = { 0.95, 0.16, 0.16 }, -- Crimson Red (Out of Range)
+    default   = { 1.00, 0.85, 0.20 }, -- Gold (Rotation)
+    proc      = { 1.00, 0.12, 0.08 }, -- Red (Proc)
+    cooldown  = { 1.00, 1.00, 1.00 }, -- White (Cooldown)
+    debuff    = { 0.65, 0.30, 1.00 }, -- Purple (Debuff / DoT)
+    buff      = { 0.20, 0.55, 1.00 }, -- Blue (Buff / Missing Self-Buff)
+    weapon    = { 1.00, 0.55, 0.10 }, -- Orange (Missing Weapon Buff)
+    oor       = { 0.95, 0.16, 0.16 }, -- Crimson Red (Out of Range)
+    interrupt = { 0.00, 0.90, 0.95 }, -- Electric Cyan (Interrupt)
 }
 
 RG.DEFAULTS = {
-    enabled         = true,
-    style           = "circling",
-    scale           = 1.45,
-    colorMode       = "smart",
-    startAnim       = true,
-    shimmerOverlay  = false,
-    enemyTargetOnly = true,
-    missingBuffs    = true,
-    weaponBuffs     = true,
-    rangeIndicator  = true,
-    showSecondary   = true,
-    interval        = 0.15,
+    enabled            = true,
+    style              = "circling",
+    scale              = 1.45,
+    colorMode          = "smart",
+    startAnim          = true,
+    shimmerOverlay     = false,
+    enemyTargetOnly    = true,
+    missingBuffs       = true,
+    weaponBuffs        = true,
+    rangeIndicator     = true,
+    showSecondary      = true,
+    interval           = 0.15,
+    disableBarGlow     = false,
+    combatOnly         = false,
+    cdOnlyMode         = false,
+    showCooldowns      = true,
+    showDefensives     = true,
+    showInterrupts     = true,
+    showTrinkets       = true,
+    showConsumables    = false,
+    forceSingleTarget  = false,
+    forceTargetCount   = 0,
+    hudEnabled         = false,
+    hudLocked          = false,
+    hudSize            = 54,
+    hudShowSecondary   = true,
+    hudPoint           = "CENTER",
+    hudX               = 0,
+    hudY               = -140,
+    showSpellIdTooltip = true,
 }
 
-local issecretvalueFn  = rawget(_G, "issecretvalue")
-local canaccessvalueFn = rawget(_G, "canaccessvalue")
-local legacySpellInfo  = rawget(_G, "GetSpellInfo")
-local legacyGetSpec    = rawget(_G, "GetSpecialization")
-local legacyGetTabs    = rawget(_G, "GetNumTalentTabs")
-local legacyGetTabInfo = rawget(_G, "GetTalentTabInfo")
+local issecretvalueFn      = rawget(_G, "issecretvalue")
+local canaccessvalueFn     = rawget(_G, "canaccessvalue")
+local legacySpellInfo      = rawget(_G, "GetSpellInfo")
+local legacySpellTexture   = rawget(_G, "GetSpellTexture")
+local legacyItemIcon       = rawget(_G, "GetItemIcon")
+local legacyGetSpec        = rawget(_G, "GetSpecialization")
+local legacyGetTabs        = rawget(_G, "GetNumTalentTabs")
+local legacyGetTabInfo     = rawget(_G, "GetTalentTabInfo")
 
 local spellNameCache      = {}
+local spellTexCache       = {}
+local itemTexCache        = {}
 local normalizedNameCache = {}
 
 function RG.IsSecretValue(v)
@@ -125,6 +149,50 @@ function RG.GetSpellNameSafe(spellId)
             return name
         end
     end
+    return nil
+end
+
+function RG.GetSpellTextureSafe(spellId)
+    if type(spellId) ~= "number" then return nil end
+    local cached = spellTexCache[spellId]
+    if cached ~= nil then return cached or nil end
+    if C_Spell and C_Spell.GetSpellTexture then
+        local ok, tex = pcall(C_Spell.GetSpellTexture, spellId)
+        if ok and tex ~= nil and not RG.IsSecretValue(tex) then
+            spellTexCache[spellId] = tex
+            return tex
+        end
+    end
+    if type(legacySpellTexture) == "function" then
+        local ok, tex = pcall(legacySpellTexture, spellId)
+        if ok and tex ~= nil and not RG.IsSecretValue(tex) then
+            spellTexCache[spellId] = tex
+            return tex
+        end
+    end
+    spellTexCache[spellId] = false
+    return nil
+end
+
+function RG.GetItemTextureSafe(itemId)
+    if type(itemId) ~= "number" then return nil end
+    local cached = itemTexCache[itemId]
+    if cached ~= nil then return cached or nil end
+    if C_Item and C_Item.GetItemIconByID then
+        local ok, tex = pcall(C_Item.GetItemIconByID, itemId)
+        if ok and tex ~= nil and not RG.IsSecretValue(tex) then
+            itemTexCache[itemId] = tex
+            return tex
+        end
+    end
+    if type(legacyItemIcon) == "function" then
+        local ok, tex = pcall(legacyItemIcon, itemId)
+        if ok and tex ~= nil and not RG.IsSecretValue(tex) then
+            itemTexCache[itemId] = tex
+            return tex
+        end
+    end
+    itemTexCache[itemId] = false
     return nil
 end
 
@@ -205,7 +273,24 @@ function RG:EnsureDB()
     if db.missingBuffs == nil then db.missingBuffs = RG.DEFAULTS.missingBuffs end
     if db.weaponBuffs == nil then db.weaponBuffs = RG.DEFAULTS.weaponBuffs end
     if db.rangeIndicator == nil then db.rangeIndicator = RG.DEFAULTS.rangeIndicator end
-    if db.showSecondary == nil then db.showSecondary = RG.DEFAULTS.showSecondary end
+    if db.disableBarGlow == nil then db.disableBarGlow = RG.DEFAULTS.disableBarGlow end
+    if db.combatOnly == nil then db.combatOnly = RG.DEFAULTS.combatOnly end
+    if db.cdOnlyMode == nil then db.cdOnlyMode = RG.DEFAULTS.cdOnlyMode end
+    if db.showCooldowns == nil then
+        db.showCooldowns = (db.showSecondary ~= nil) and (db.showSecondary and true or false) or RG.DEFAULTS.showCooldowns
+    end
+    if db.showDefensives == nil then
+        db.showDefensives = (db.showSecondary ~= nil) and (db.showSecondary and true or false) or RG.DEFAULTS.showDefensives
+    end
+    db.showSecondary = (db.showCooldowns or db.showDefensives) and true or false
+    if db.showInterrupts == nil then db.showInterrupts = RG.DEFAULTS.showInterrupts end
+    if db.showTrinkets == nil then db.showTrinkets = RG.DEFAULTS.showTrinkets end
+    if db.showConsumables == nil then db.showConsumables = RG.DEFAULTS.showConsumables end
+    if db.forceSingleTarget == nil then db.forceSingleTarget = RG.DEFAULTS.forceSingleTarget end
+    if db.hudEnabled == nil then db.hudEnabled = RG.DEFAULTS.hudEnabled end
+    if db.hudLocked == nil then db.hudLocked = RG.DEFAULTS.hudLocked end
+    if db.hudShowSecondary == nil then db.hudShowSecondary = RG.DEFAULTS.hudShowSecondary end
+    if db.showSpellIdTooltip == nil then db.showSpellIdTooltip = RG.DEFAULTS.showSpellIdTooltip end
     if not RG.VALID_STYLES[db.style] then db.style = RG.DEFAULTS.style end
     if not RG.VALID_COLOR_MODES[db.colorMode] then db.colorMode = RG.DEFAULTS.colorMode end
 
@@ -216,6 +301,32 @@ function RG:EnsureDB()
     local iv = tonumber(db.interval)
     if not iv or iv < 0.05 or iv > 0.50 then iv = RG.DEFAULTS.interval end
     db.interval = iv
+
+    local ftc = tonumber(db.forceTargetCount)
+    if not ftc then
+        ftc = RG.DEFAULTS.forceTargetCount
+    else
+        ftc = math.floor(ftc + 0.5)
+        if ftc < 0 then ftc = 0 end
+        if ftc > 10 then ftc = 10 end
+    end
+    db.forceTargetCount = ftc
+
+    local hsz = tonumber(db.hudSize)
+    if not hsz then
+        hsz = RG.DEFAULTS.hudSize
+    else
+        hsz = math.floor(hsz + 0.5)
+        if hsz < 32 then hsz = 32 end
+        if hsz > 96 then hsz = 96 end
+    end
+    db.hudSize = hsz
+
+    if type(db.hudPoint) ~= "string" or db.hudPoint == "" then
+        db.hudPoint = RG.DEFAULTS.hudPoint
+    end
+    if type(db.hudX) ~= "number" then db.hudX = RG.DEFAULTS.hudX end
+    if type(db.hudY) ~= "number" then db.hudY = RG.DEFAULTS.hudY end
 
     if type(db.smartColors) ~= "table" then
         db.smartColors = {}
@@ -372,11 +483,54 @@ function RG:GetActiveSpecInfo()
     return specIdx, specName, specFn
 end
 
--- Slash commands
+-- Key Binding labels & global toggle handlers (used by Bindings.xml)
+_G.BINDING_HEADER_ROTAGLOW       = "RotaGlow"
+_G.BINDING_NAME_ROTAGLOW_TOGGLE_ST      = "Toggle Force Single-Target"
+_G.BINDING_NAME_ROTAGLOW_TOGGLE_ENABLED = "Toggle RotaGlow On/Off"
+_G.BINDING_NAME_ROTAGLOW_TOGGLE_CDONLY  = "Toggle CD-Only Mode"
+
 local function OnOffFlag(val)
     return val and "|cff38D975ON|r" or "|cffF56565OFF|r"
 end
 
+function _G.RotaGlow_ToggleForceST()
+    local cfg = RG:EnsureDB()
+    cfg.forceSingleTarget = not cfg.forceSingleTarget
+    if cfg.forceSingleTarget and cfg.forceTargetCount > 0 then
+        cfg.forceTargetCount = 0
+    end
+    if RG.EvaluateRotation then RG:EvaluateRotation() end
+    if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+    if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+    RG.Print("Force Single-Target: " .. OnOffFlag(cfg.forceSingleTarget))
+end
+
+function _G.RotaGlow_ToggleEnabled()
+    local cfg = RG:EnsureDB()
+    cfg.enabled = not cfg.enabled
+    if cfg.enabled then
+        if RG.StartRotationLoop then RG:StartRotationLoop() end
+        if RG.UpdateMissingBuffGlows then RG:UpdateMissingBuffGlows(true) end
+        if RG.UpdateMissingWeaponBuffGlows then RG:UpdateMissingWeaponBuffGlows(true) end
+    else
+        if RG.StopRotationLoop then RG:StopRotationLoop() end
+        if RG.HideAllGlows then RG:HideAllGlows(true, false) end
+    end
+    if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+    if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+    RG.Print("RotaGlow: " .. OnOffFlag(cfg.enabled))
+end
+
+function _G.RotaGlow_ToggleCDOnly()
+    local cfg = RG:EnsureDB()
+    cfg.cdOnlyMode = not cfg.cdOnlyMode
+    if RG.EvaluateRotation then RG:EvaluateRotation() end
+    if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+    if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+    RG.Print("CD-Only Mode: " .. OnOffFlag(cfg.cdOnlyMode))
+end
+
+-- Slash commands
 local function HandleSlash(msg)
     local cfg = RG:EnsureDB()
     local input = strtrim and strtrim(msg or "") or tostring(msg or "")
@@ -489,13 +643,161 @@ local function HandleSlash(msg)
         end
     elseif cmd == "secondary" then
         if arg == "on" or arg == "off" then
-            cfg.showSecondary = (arg == "on")
-            if RG.ClearSecondaryGlows and not cfg.showSecondary then RG:ClearSecondaryGlows() end
+            local flag = (arg == "on")
+            cfg.showCooldowns = flag
+            cfg.showDefensives = flag
+            cfg.showSecondary = flag
             if RG.EvaluateRotation then RG:EvaluateRotation() end
             if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
-            RG.Print("Cooldown & defensive glows: " .. OnOffFlag(cfg.showSecondary))
+            RG.Print("Cooldown & defensive glows: " .. OnOffFlag(flag))
         else
             RG.Print("Usage: /rg secondary on|off")
+        end
+    elseif cmd == "st" then
+        if arg == "on" or arg == "off" then
+            cfg.forceSingleTarget = (arg == "on")
+        else
+            cfg.forceSingleTarget = not cfg.forceSingleTarget
+        end
+        if cfg.forceSingleTarget and cfg.forceTargetCount > 0 then
+            cfg.forceTargetCount = 0
+        end
+        if RG.EvaluateRotation then RG:EvaluateRotation() end
+        if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+        if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+        RG.Print("Force Single-Target: " .. OnOffFlag(cfg.forceSingleTarget))
+    elseif cmd == "targets" then
+        if arg == "auto" or arg == "0" then
+            cfg.forceTargetCount = 0
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("Target count override: |cff38D975Auto|r")
+        else
+            local num = tonumber(arg)
+            if num and num >= 1 and num <= 10 then
+                cfg.forceTargetCount = math.floor(num + 0.5)
+                cfg.forceSingleTarget = false
+                if RG.EvaluateRotation then RG:EvaluateRotation() end
+                if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+                if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+                RG.Print("Forced target count: |cff38D975" .. cfg.forceTargetCount .. "|r")
+            else
+                RG.Print("Usage: /rg targets auto|1-10 (current: " .. (cfg.forceTargetCount == 0 and "Auto" or tostring(cfg.forceTargetCount)) .. ")")
+            end
+        end
+    elseif cmd == "hud" then
+        local sub, val = string.match(arg, "^(%S*)%s*(.*)$")
+        if sub == "on" or sub == "off" then
+            cfg.hudEnabled = (sub == "on")
+            if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("Floating Spell HUD: " .. OnOffFlag(cfg.hudEnabled))
+        elseif sub == "lock" or sub == "unlock" then
+            cfg.hudLocked = (sub == "lock")
+            if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("Floating Spell HUD locked: " .. OnOffFlag(cfg.hudLocked))
+        elseif sub == "reset" then
+            if RG.ResetHudPosition then RG:ResetHudPosition() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("Floating Spell HUD position reset.")
+        elseif sub == "size" then
+            local sz = tonumber(val)
+            if sz and sz >= 32 and sz <= 96 then
+                cfg.hudSize = math.floor(sz + 0.5)
+                if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+                if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+                RG.Print("HUD icon size set to: |cff38D975" .. cfg.hudSize .. "px|r")
+            else
+                RG.Print("Usage: /rg hud size <32-96> (current: " .. tostring(cfg.hudSize) .. ")")
+            end
+        else
+            RG.Print("Usage: /rg hud on|off|lock|unlock|reset|size <32-96>")
+        end
+    elseif cmd == "barglow" then
+        if arg == "on" or arg == "off" then
+            cfg.disableBarGlow = (arg == "off")
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("Action bar rotation glows: " .. OnOffFlag(not cfg.disableBarGlow))
+        else
+            RG.Print("Usage: /rg barglow on|off")
+        end
+    elseif cmd == "cdonly" then
+        if arg == "on" or arg == "off" then
+            cfg.cdOnlyMode = (arg == "on")
+        else
+            cfg.cdOnlyMode = not cfg.cdOnlyMode
+        end
+        if RG.EvaluateRotation then RG:EvaluateRotation() end
+        if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+        if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+        RG.Print("CD-Only Mode: " .. OnOffFlag(cfg.cdOnlyMode))
+    elseif cmd == "combat" then
+        if arg == "on" or arg == "off" then
+            cfg.combatOnly = (arg == "on")
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("Combat-Only Mode: " .. OnOffFlag(cfg.combatOnly))
+        else
+            RG.Print("Usage: /rg combat on|off")
+        end
+    elseif cmd == "cooldowns" then
+        if arg == "on" or arg == "off" then
+            cfg.showCooldowns = (arg == "on")
+            cfg.showSecondary = (cfg.showCooldowns or cfg.showDefensives) and true or false
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("Offensive cooldown glows: " .. OnOffFlag(cfg.showCooldowns))
+        else
+            RG.Print("Usage: /rg cooldowns on|off")
+        end
+    elseif cmd == "defensives" then
+        if arg == "on" or arg == "off" then
+            cfg.showDefensives = (arg == "on")
+            cfg.showSecondary = (cfg.showCooldowns or cfg.showDefensives) and true or false
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("Defensive glows: " .. OnOffFlag(cfg.showDefensives))
+        else
+            RG.Print("Usage: /rg defensives on|off")
+        end
+    elseif cmd == "interrupts" then
+        if arg == "on" or arg == "off" then
+            cfg.showInterrupts = (arg == "on")
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("Auto-interrupt highlights: " .. OnOffFlag(cfg.showInterrupts))
+        else
+            RG.Print("Usage: /rg interrupts on|off")
+        end
+    elseif cmd == "trinkets" then
+        if arg == "on" or arg == "off" then
+            cfg.showTrinkets = (arg == "on")
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("On-use trinket highlights: " .. OnOffFlag(cfg.showTrinkets))
+        else
+            RG.Print("Usage: /rg trinkets on|off")
+        end
+    elseif cmd == "consumables" then
+        if arg == "on" or arg == "off" then
+            cfg.showConsumables = (arg == "on")
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("Combat consumable highlights: " .. OnOffFlag(cfg.showConsumables))
+        else
+            RG.Print("Usage: /rg consumables on|off")
+        end
+    elseif cmd == "tooltip" then
+        if arg == "on" or arg == "off" then
+            cfg.showSpellIdTooltip = (arg == "on")
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("Spell & Item ID tooltips: " .. OnOffFlag(cfg.showSpellIdTooltip))
+        else
+            RG.Print("Usage: /rg tooltip on|off")
         end
     elseif cmd == "custom" or cmd == "editor" then
         if RG.OpenCustomEditor then RG:OpenCustomEditor() end
@@ -509,7 +811,8 @@ local function HandleSlash(msg)
         local modState = RG.activeClass and "|cff38D975loaded|r" or "|cffF56565missing|r"
         local btnCnt = RG.knownActionButtons and #RG.knownActionButtons or 0
         local plateCnt = RG.GetEnemyPlateCount and RG:GetEnemyPlateCount() or 0
-        RG.Print(string.format("Debug v%s: class=%s spec=%d(%s) module=%s buttons=%d enemyPlates=%d", RG.version, cf, specIdx, specName, modState, btnCnt, plateCnt))
+        local tgtOverride = cfg.forceSingleTarget and "ST" or (cfg.forceTargetCount > 0 and tostring(cfg.forceTargetCount) or "auto")
+        RG.Print(string.format("Debug v%s: class=%s spec=%d(%s) module=%s buttons=%d enemyPlates=%d targets=%s hud=%s cdOnly=%s", RG.version, cf, specIdx, specName, modState, btnCnt, plateCnt, tgtOverride, tostring(cfg.hudEnabled), tostring(cfg.cdOnlyMode)))
         if RG.DebugCombat then RG:DebugCombat() end
     else
         local cf = RG.GetPlayerClassFile() or "?"
@@ -518,7 +821,7 @@ local function HandleSlash(msg)
         local customTag = isCustom and " |cffFFD933[Custom]|r" or ""
         local modTxt = RG.activeClass and ("|cff38D975" .. cf .. "/" .. specName .. "|r" .. customTag) or ("|cffF56565no module (" .. cf .. ")|r" .. customTag)
         RG.Print(string.format("v%s | %s | Module: %s | Style: %s | Color: %s | Scale: %.2fx | Tick: %.2fs", RG.version, OnOffFlag(cfg.enabled), modTxt, cfg.style, cfg.colorMode, cfg.scale, cfg.interval))
-        RG.Print("Commands: /rg on|off | style <name> | color smart|class | scale <0.8-2.0> | interval <0.05-0.50> | flash | shimmer | buffs | weapon | range | target | secondary | custom | preview | debug | options")
+        RG.Print("Commands: /rg on|off | style <name> | color smart|class | scale | interval | st | targets | hud | barglow | cdonly | combat | cooldowns | defensives | interrupts | trinkets | consumables | tooltip | buffs | weapon | range | target | custom | preview | debug | options")
     end
 end
 
@@ -539,7 +842,9 @@ initFrame:SetScript("OnEvent", function(self, event, arg1)
         if RG.RebuildActionBarCache then RG:RebuildActionBarCache(true) end
         RG:LoadClassModule()
         if RG.InitGlowEngine then RG:InitGlowEngine() end
+        if RG.InitHudFrame then RG:InitHudFrame() end
         if RG.InitCombatEngine then RG:InitCombatEngine() end
+        if RG.InitTooltipID then RG:InitTooltipID() end
         if RG.RegisterOptionsPanel then RG:RegisterOptionsPanel() end
         -- One-time delayed scan for late-loading action bar addons
         if C_Timer and C_Timer.After then

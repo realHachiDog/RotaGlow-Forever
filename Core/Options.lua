@@ -1,5 +1,6 @@
+-- Copyright (c) 2026 Hachi (realHachiDog). All Rights Reserved.
 -- RotaGlow - Core\Options.lua
--- Native Blizzard Options panel (ESC -> Options -> AddOns -> RotaGlow)
+-- Native 2-tab Blizzard Options panel (ESC -> Options -> AddOns -> RotaGlow)
 -- Pure Lua 5.1 - Zero external libraries
 
 local _, RG = ...
@@ -8,15 +9,17 @@ local WHITE_TEX = "Interface\\Buttons\\WHITE8x8"
 local optionsPanel = nil
 local blizzCategoryID = nil
 local updatingUI = false
+local activeTab = 1
 
 local SMART_COLOR_DEFS = {
-    { key = "default",  label = "Rotation" },
-    { key = "proc",     label = "Proc" },
-    { key = "cooldown", label = "Cooldown" },
-    { key = "debuff",   label = "Debuff / DoT" },
-    { key = "buff",     label = "Buff" },
-    { key = "weapon",   label = "Weapon" },
-    { key = "oor",      label = "Out of Range" },
+    { key = "default",   label = "Rotation" },
+    { key = "proc",      label = "Proc" },
+    { key = "cooldown",  label = "Cooldown" },
+    { key = "debuff",    label = "Debuff / DoT" },
+    { key = "buff",      label = "Buff" },
+    { key = "weapon",    label = "Weapon" },
+    { key = "interrupt", label = "Interrupt" },
+    { key = "oor",       label = "Out of Range" },
 }
 
 local previewCycleIndex  = 1
@@ -66,7 +69,7 @@ end
 local function RefreshEmbeddedPreview()
     if not optionsPanel or not optionsPanel.previewBtn then return end
     local btn = optionsPanel.previewBtn
-    if not optionsPanel:IsShown() then
+    if not optionsPanel:IsShown() or activeTab ~= 1 then
         RG:HideGlow(btn, "_rg_panel_preview")
         return
     end
@@ -147,6 +150,34 @@ local function OpenSmartColorPicker(colorKey)
     end
 end
 
+local function SelectTab(idx)
+    activeTab = idx
+    if not optionsPanel then return end
+    if optionsPanel.tabFrames then
+        for i, frame in ipairs(optionsPanel.tabFrames) do
+            frame:SetShown(i == idx)
+        end
+    end
+    if optionsPanel.tabButtons then
+        for i, btn in ipairs(optionsPanel.tabButtons) do
+            if i == idx then
+                btn:SetBackdropColor(0.24, 0.19, 0.08, 0.96)
+                btn:SetBackdropBorderColor(0.95, 0.78, 0.28, 1.0)
+                if btn.lbl then btn.lbl:SetTextColor(1.0, 0.88, 0.35) end
+            else
+                btn:SetBackdropColor(0.08, 0.10, 0.15, 0.92)
+                btn:SetBackdropBorderColor(0.28, 0.33, 0.42, 0.85)
+                if btn.lbl then btn.lbl:SetTextColor(0.82, 0.86, 0.92) end
+            end
+        end
+    end
+    if idx ~= 1 and optionsPanel.previewBtn then
+        RG:HideGlow(optionsPanel.previewBtn, "_rg_panel_preview")
+    else
+        RefreshEmbeddedPreview()
+    end
+end
+
 function RG:RefreshOptionsPanel()
     if not optionsPanel then return end
     local cfg = RG:EnsureDB()
@@ -201,6 +232,12 @@ function RG:RefreshOptionsPanel()
     if optionsPanel.scaleVal then optionsPanel.scaleVal:SetText(string.format("%.2fx", cfg.scale)) end
     if optionsPanel.intervalSlider then optionsPanel.intervalSlider:SetValue(cfg.interval) end
     if optionsPanel.intervalVal then optionsPanel.intervalVal:SetText(string.format("%.2fs", cfg.interval)) end
+    if optionsPanel.targetCountSlider then optionsPanel.targetCountSlider:SetValue(cfg.forceTargetCount or 0) end
+    if optionsPanel.targetCountVal then
+        optionsPanel.targetCountVal:SetText((cfg.forceTargetCount == 0) and "Auto" or tostring(cfg.forceTargetCount))
+    end
+    if optionsPanel.hudSizeSlider then optionsPanel.hudSizeSlider:SetValue(cfg.hudSize or 54) end
+    if optionsPanel.hudSizeVal then optionsPanel.hudSizeVal:SetText(tostring(cfg.hudSize or 54) .. "px") end
 
     updatingUI = false
     RefreshEmbeddedPreview()
@@ -224,11 +261,11 @@ end
 
 local function CreateCheckbox(parent, x, y, labelText, width, onToggle)
     local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-    cb:SetSize(26, 26); cb:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    cb:SetSize(24, 24); cb:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
     local lbl = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     lbl:SetPoint("LEFT", cb, "RIGHT", 6, 0); lbl:SetText(labelText)
     local hit = CreateFrame("Button", nil, parent)
-    hit:SetPoint("LEFT", cb, "RIGHT", 0, 0); hit:SetSize(width or 210, 26)
+    hit:SetPoint("LEFT", cb, "RIGHT", 0, 0); hit:SetSize(width or 220, 24)
     hit:SetScript("OnClick", function() cb:Click() end)
     cb:SetScript("OnClick", function(self) onToggle(self:GetChecked() and true or false) end)
     return cb
@@ -263,68 +300,170 @@ function RG:RegisterOptionsPanel()
     panel.name = "RotaGlow"
 
     local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", 16, -16)
+    title:SetPoint("TOPLEFT", 16, -14)
     title:SetText("|cffE5B842RotaGlow|r  |cff94A3B8v" .. RG.version .. "|r")
 
     local sub = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
+    sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
     sub:SetText("|cffA0AEC0Zero-library modular rotation helper & GPU-accelerated glow engine for WoW: Forever.|r")
 
     local statusText = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    statusText:SetPoint("TOPLEFT", sub, "BOTTOMLEFT", 0, -6)
+    statusText:SetPoint("TOPLEFT", sub, "BOTTOMLEFT", 0, -4)
     panel.statusText = statusText
 
+    -- Tab bar
+    local tab1Btn = CreateToggleBtn(panel, 160, 24, "Visuals & Glow", function() SelectTab(1) end)
+    tab1Btn:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -74)
+    local tab2Btn = CreateToggleBtn(panel, 180, 24, "Combat, HUD & Tools", function() SelectTab(2) end)
+    tab2Btn:SetPoint("LEFT", tab1Btn, "RIGHT", 8, 0)
+    panel.tabButtons = { tab1Btn, tab2Btn }
+
     local div = panel:CreateTexture(nil, "ARTWORK")
-    div:SetHeight(1); div:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -78); div:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -16, -78)
+    div:SetHeight(1); div:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -101); div:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -16, -101)
     div:SetColorTexture(0.90, 0.72, 0.26, 0.55)
 
+    -- Tab 1: Visuals & Glow
+    local tab1 = CreateFrame("Frame", nil, panel)
+    tab1:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -106)
+    tab1:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", 0, 48)
+
+    -- Tab 2: Combat, HUD & Tools
+    local tab2 = CreateFrame("Frame", nil, panel)
+    tab2:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -106)
+    tab2:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", 0, 48)
+    tab2:Hide()
+    panel.tabFrames = { tab1, tab2 }
+
     panel.checkboxes = {
-        enabled = CreateCheckbox(panel, 14, -92, "Enable RotaGlow", 180, function(v)
+        -- Tab 1 checkboxes (2 cols x 4 rows)
+        enabled = CreateCheckbox(tab1, 14, -4, "Enable RotaGlow", 180, function(v)
             local cfg = RG:EnsureDB(); cfg.enabled = v
-            if v then if RG.StartRotationLoop then RG:StartRotationLoop() end; if RG.UpdateMissingBuffGlows then RG:UpdateMissingBuffGlows(true) end; if RG.UpdateMissingWeaponBuffGlows then RG:UpdateMissingWeaponBuffGlows(true) end
-            else if RG.StopRotationLoop then RG:StopRotationLoop() end; if RG.HideAllGlows then RG:HideAllGlows(true, false) end end
+            if v then
+                if RG.StartRotationLoop then RG:StartRotationLoop() end
+                if RG.UpdateMissingBuffGlows then RG:UpdateMissingBuffGlows(true) end
+                if RG.UpdateMissingWeaponBuffGlows then RG:UpdateMissingWeaponBuffGlows(true) end
+            else
+                if RG.StopRotationLoop then RG:StopRotationLoop() end
+                if RG.HideAllGlows then RG:HideAllGlows(true, false) end
+            end
+            if RG.RefreshHudLayout then RG:RefreshHudLayout() end
             RG:RefreshOptionsPanel()
         end),
-        rangeIndicator = CreateCheckbox(panel, 280, -92, "Out-of-Range Indicator", 200, function(v)
+        disableBarGlow = CreateCheckbox(tab1, 286, -4, "Disable Bar Glows (HUD Only)", 220, function(v)
+            RG:EnsureDB().disableBarGlow = v
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            RG:RefreshOptionsPanel()
+        end),
+        rangeIndicator = CreateCheckbox(tab1, 14, -30, "Out-of-Range Indicator", 200, function(v)
             RG:EnsureDB().rangeIndicator = v
             if RG.UpdateOutOfRangeStates then RG:UpdateOutOfRangeStates() end
             RG:RefreshOptionsPanel()
         end),
-        startAnim = CreateCheckbox(panel, 14, -120, "Play Start Flash (Circling)", 200, function(v)
+        startAnim = CreateCheckbox(tab1, 286, -30, "Play Start Flash (Circling)", 210, function(v)
             RG:EnsureDB().startAnim = v
             if RG.RefreshActiveGlows then RG:RefreshActiveGlows() end
             RG:RefreshOptionsPanel()
         end),
-        shimmerOverlay = CreateCheckbox(panel, 280, -120, "Mix Shimmer Sweep Overlay", 210, function(v)
+        shimmerOverlay = CreateCheckbox(tab1, 14, -56, "Mix Shimmer Sweep Overlay", 210, function(v)
             RG:EnsureDB().shimmerOverlay = v
             if RG.RefreshActiveGlows then RG:RefreshActiveGlows() end
             RG:RefreshOptionsPanel()
         end),
-        enemyTargetOnly = CreateCheckbox(panel, 14, -148, "Only Show With Enemy Target", 210, function(v)
-            RG:EnsureDB().enemyTargetOnly = v
-            if RG.EvaluateRotation then RG:EvaluateRotation() end
-            RG:RefreshOptionsPanel()
-        end),
-        missingBuffs = CreateCheckbox(panel, 280, -148, "Missing Self-Buff Reminders", 210, function(v)
+        missingBuffs = CreateCheckbox(tab1, 286, -56, "Missing Self-Buff Reminders", 220, function(v)
             RG:EnsureDB().missingBuffs = v
             if RG.UpdateMissingBuffGlows then RG:UpdateMissingBuffGlows(true) end
             RG:RefreshOptionsPanel()
         end),
-        weaponBuffs = CreateCheckbox(panel, 14, -176, "Missing Weapon Buff Reminders", 220, function(v)
+        weaponBuffs = CreateCheckbox(tab1, 14, -82, "Missing Weapon Buff Reminders", 225, function(v)
             RG:EnsureDB().weaponBuffs = v
             if RG.UpdateMissingWeaponBuffGlows then RG:UpdateMissingWeaponBuffGlows(true) end
             RG:RefreshOptionsPanel()
         end),
-        showSecondary = CreateCheckbox(panel, 280, -176, "Cooldown & Defensive Glows", 220, function(v)
-            RG:EnsureDB().showSecondary = v
-            if not v and RG.ClearSecondaryGlows then RG:ClearSecondaryGlows() end
+        showSpellIdTooltip = CreateCheckbox(tab1, 286, -82, "Spell & Item ID Tooltips", 210, function(v)
+            RG:EnsureDB().showSpellIdTooltip = v
+            RG:RefreshOptionsPanel()
+        end),
+
+        -- Tab 2: Combat & Secondary Glows (2 cols x 4 rows)
+        combatOnly = CreateCheckbox(tab2, 14, -26, "Combat-Only Mode", 190, function(v)
+            RG:EnsureDB().combatOnly = v
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            RG:RefreshOptionsPanel()
+        end),
+        enemyTargetOnly = CreateCheckbox(tab2, 286, -26, "Only Show With Enemy Target", 220, function(v)
+            RG:EnsureDB().enemyTargetOnly = v
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            RG:RefreshOptionsPanel()
+        end),
+        cdOnlyMode = CreateCheckbox(tab2, 14, -52, "CD-Only Mode (Hide Main Rota)", 225, function(v)
+            RG:EnsureDB().cdOnlyMode = v
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+            RG:RefreshOptionsPanel()
+        end),
+        showCooldowns = CreateCheckbox(tab2, 286, -52, "Offensive Cooldown Glows", 220, function(v)
+            local cfg = RG:EnsureDB()
+            cfg.showCooldowns = v
+            cfg.showSecondary = (cfg.showCooldowns or cfg.showDefensives) and true or false
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            RG:RefreshOptionsPanel()
+        end),
+        showDefensives = CreateCheckbox(tab2, 14, -78, "Defensive Glows", 190, function(v)
+            local cfg = RG:EnsureDB()
+            cfg.showDefensives = v
+            cfg.showSecondary = (cfg.showCooldowns or cfg.showDefensives) and true or false
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            RG:RefreshOptionsPanel()
+        end),
+        showInterrupts = CreateCheckbox(tab2, 286, -78, "Auto-Interrupt Highlights", 220, function(v)
+            RG:EnsureDB().showInterrupts = v
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            RG:RefreshOptionsPanel()
+        end),
+        showTrinkets = CreateCheckbox(tab2, 14, -104, "On-Use Trinkets (Slots 13/14)", 225, function(v)
+            RG:EnsureDB().showTrinkets = v
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            RG:RefreshOptionsPanel()
+        end),
+        showConsumables = CreateCheckbox(tab2, 286, -104, "Combat Consumables (Potions)", 225, function(v)
+            RG:EnsureDB().showConsumables = v
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            RG:RefreshOptionsPanel()
+        end),
+
+        -- Tab 2: Target & AoE Override
+        forceSingleTarget = CreateCheckbox(tab2, 14, -172, "Force Single-Target (No AoE)", 225, function(v)
+            local cfg = RG:EnsureDB()
+            cfg.forceSingleTarget = v
+            if v and cfg.forceTargetCount > 0 then cfg.forceTargetCount = 0 end
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+            RG:RefreshOptionsPanel()
+        end),
+
+        -- Tab 2: Floating Spell HUD
+        hudEnabled = CreateCheckbox(tab2, 14, -268, "Enable Floating Spell HUD", 220, function(v)
+            RG:EnsureDB().hudEnabled = v
+            if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            RG:RefreshOptionsPanel()
+        end),
+        hudLocked = CreateCheckbox(tab2, 286, -268, "Lock HUD Position (Click-Through)", 230, function(v)
+            RG:EnsureDB().hudLocked = v
+            if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+            RG:RefreshOptionsPanel()
+        end),
+        hudShowSecondary = CreateCheckbox(tab2, 14, -296, "Show Side Secondary Icons", 220, function(v)
+            RG:EnsureDB().hudShowSecondary = v
+            if RG.RefreshHudLayout then RG:RefreshHudLayout() end
             if RG.EvaluateRotation then RG:EvaluateRotation() end
             RG:RefreshOptionsPanel()
         end),
     }
 
-    local styleLbl = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    styleLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -218); styleLbl:SetText("|cffE5B842Glow Style|r")
+    -- Tab 1: Glow Style (5x2 grid)
+    local styleLbl = tab1:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    styleLbl:SetPoint("TOPLEFT", tab1, "TOPLEFT", 16, -118); styleLbl:SetText("|cffE5B842Glow Style|r")
 
     local styleLabels = {
         circling = "Circling", clean = "Clean", breathing = "Breathing", classic = "Classic", brackets = "Brackets",
@@ -334,45 +473,46 @@ function RG:RegisterOptionsPanel()
     for i, id in ipairs(RG.STYLE_LIST) do
         local col = (i - 1) % 5
         local row = math.floor((i - 1) / 5)
-        local b = CreateToggleBtn(panel, 104, 24, styleLabels[id] or id, function()
+        local b = CreateToggleBtn(tab1, 104, 24, styleLabels[id] or id, function()
             RG:EnsureDB().style = id
             if RG.RefreshActiveGlows then RG:RefreshActiveGlows() end
             RG:RefreshOptionsPanel()
         end)
-        b:SetPoint("TOPLEFT", panel, "TOPLEFT", 16 + col * 112, -242 - row * 30)
+        b:SetPoint("TOPLEFT", tab1, "TOPLEFT", 16 + col * 112, -138 - row * 30)
         panel.styleButtons[id] = b
     end
 
-    local colorLbl = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    colorLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -318); colorLbl:SetText("|cffE5B842Color Mode|r")
+    -- Tab 1: Color Mode + 4x2 Smart Color swatches (8 colors)
+    local colorLbl = tab1:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    colorLbl:SetPoint("TOPLEFT", tab1, "TOPLEFT", 16, -208); colorLbl:SetText("|cffE5B842Color Mode|r")
 
     panel.colorButtons = {}
     local colorDefs = { { id = "smart", label = "Smart (Custom Palette)" }, { id = "class", label = "Class Color" } }
     for i, def in ipairs(colorDefs) do
-        local b = CreateToggleBtn(panel, 180, 26, def.label, function()
+        local b = CreateToggleBtn(tab1, 180, 26, def.label, function()
             RG:EnsureDB().colorMode = def.id
             previewOverrideKey = nil
             if RG.RefreshActiveGlows then RG:RefreshActiveGlows() end
             RG:RefreshOptionsPanel()
         end)
-        b:SetPoint("TOPLEFT", panel, "TOPLEFT", 16 + (i - 1) * 190, -342)
+        b:SetPoint("TOPLEFT", tab1, "TOPLEFT", 16 + (i - 1) * 190, -228)
         panel.colorButtons[def.id] = b
     end
 
-    local resetColorsBtn = CreateToggleBtn(panel, 120, 26, "Reset Colors", function()
+    local resetColorsBtn = CreateToggleBtn(tab1, 120, 26, "Reset Colors", function()
         RG:ResetSmartColors(); previewOverrideKey = nil
         if RG.RefreshActiveGlows then RG:RefreshActiveGlows() end
         RG:RefreshOptionsPanel()
         RG.Print("Smart colors reset to defaults.")
     end)
-    resetColorsBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 396, -342)
+    resetColorsBtn:SetPoint("TOPLEFT", tab1, "TOPLEFT", 396, -228)
 
     panel.colorSwatches = {}
     for i, def in ipairs(SMART_COLOR_DEFS) do
         local col = (i - 1) % 4
         local row = math.floor((i - 1) / 4)
-        local sb = CreateFrame("Button", nil, panel, "BackdropTemplate")
-        sb:SetSize(134, 22); sb:SetPoint("TOPLEFT", panel, "TOPLEFT", 16 + col * 140, -376 - row * 28)
+        local sb = CreateFrame("Button", nil, tab1, "BackdropTemplate")
+        sb:SetSize(134, 22); sb:SetPoint("TOPLEFT", tab1, "TOPLEFT", 16 + col * 140, -262 - row * 28)
         sb:SetBackdrop({ bgFile = WHITE_TEX, edgeFile = WHITE_TEX, edgeSize = 1 })
         sb:SetBackdropColor(0.08, 0.10, 0.15, 0.92); sb:SetBackdropBorderColor(0.28, 0.33, 0.42, 0.85)
         local hl = sb:CreateTexture(nil, "HIGHLIGHT")
@@ -390,11 +530,11 @@ function RG:RegisterOptionsPanel()
         panel.colorSwatches[key] = sb
     end
 
-    -- Glow Scale slider
-    local scaleLbl = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    scaleLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -440); scaleLbl:SetText("|cffE5B842Glow Scale|r")
-    local slScale = CreateStyledSlider(panel, 16, -462, 175, 0.80, 2.00, 0.05)
-    local scaleVal = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    -- Tab 1: Glow Scale slider
+    local scaleLbl = tab1:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    scaleLbl:SetPoint("TOPLEFT", tab1, "TOPLEFT", 16, -328); scaleLbl:SetText("|cffE5B842Glow Scale|r")
+    local slScale = CreateStyledSlider(tab1, 16, -350, 175, 0.80, 2.00, 0.05)
+    local scaleVal = tab1:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     scaleVal:SetPoint("LEFT", slScale, "RIGHT", 10, 0)
     slScale:SetScript("OnValueChanged", function(_, value)
         local v = math.max(0.80, math.min(2.00, math.floor(value * 20 + 0.5) / 20))
@@ -406,11 +546,11 @@ function RG:RegisterOptionsPanel()
     end)
     panel.scaleSlider = slScale; panel.scaleVal = scaleVal
 
-    -- Update Interval slider
-    local intLbl = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    intLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 250, -440); intLbl:SetText("|cffE5B842Update Interval|r")
-    local slInt = CreateStyledSlider(panel, 250, -462, 150, 0.05, 0.50, 0.05)
-    local intVal = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    -- Tab 1: Update Interval slider
+    local intLbl = tab1:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    intLbl:SetPoint("TOPLEFT", tab1, "TOPLEFT", 250, -328); intLbl:SetText("|cffE5B842Update Interval|r")
+    local slInt = CreateStyledSlider(tab1, 250, -350, 150, 0.05, 0.50, 0.05)
+    local intVal = tab1:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     intVal:SetPoint("LEFT", slInt, "RIGHT", 10, 0)
     slInt:SetScript("OnValueChanged", function(_, value)
         local v = math.max(0.05, math.min(0.50, math.floor(value * 20 + 0.5) / 20))
@@ -421,9 +561,9 @@ function RG:RegisterOptionsPanel()
     end)
     panel.intervalSlider = slInt; panel.intervalVal = intVal
 
-    -- Embedded Live Preview box
-    local pBtn = CreateFrame("Button", nil, panel, "BackdropTemplate")
-    pBtn:SetSize(44, 44); pBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 460, -438)
+    -- Tab 1: Embedded Live Preview box
+    local pBtn = CreateFrame("Button", nil, tab1, "BackdropTemplate")
+    pBtn:SetSize(44, 44); pBtn:SetPoint("TOPLEFT", tab1, "TOPLEFT", 480, -324)
     pBtn:SetBackdrop({ bgFile = WHITE_TEX, edgeFile = WHITE_TEX, edgeSize = 1 })
     pBtn:SetBackdropColor(0.05, 0.06, 0.09, 1); pBtn:SetBackdropBorderColor(0.32, 0.38, 0.48, 0.9)
     local pIcon = pBtn:CreateTexture(nil, "ARTWORK")
@@ -441,11 +581,77 @@ function RG:RegisterOptionsPanel()
     end)
     panel.previewBtn = pBtn
 
-    local pHint = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    local pHint = tab1:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     pHint:SetPoint("TOP", pBtn, "BOTTOM", 0, -6); pHint:SetJustifyH("CENTER"); pHint:SetText("Live Preview")
     panel.previewHint = pHint
 
-    -- Bottom action buttons
+    -- Tab 2: Section headers & dividers
+    local secHdr = tab2:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    secHdr:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -6); secHdr:SetText("|cffE5B842Combat & Secondary Glows|r")
+
+    local d2a = tab2:CreateTexture(nil, "ARTWORK")
+    d2a:SetHeight(1); d2a:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -138); d2a:SetPoint("TOPRIGHT", tab2, "TOPRIGHT", -16, -138)
+    d2a:SetColorTexture(0.28, 0.33, 0.42, 0.65)
+
+    local tgtHdr = tab2:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    tgtHdr:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -150); tgtHdr:SetText("|cffE5B842Target & AoE Override|r")
+
+    local tcLbl = tab2:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    tcLbl:SetPoint("TOPLEFT", tab2, "TOPLEFT", 288, -172); tcLbl:SetText("Force Target Count (0 = Auto)")
+    local slTc = CreateStyledSlider(tab2, 288, -190, 175, 0, 10, 1)
+    local tcVal = tab2:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    tcVal:SetPoint("LEFT", slTc, "RIGHT", 10, 0)
+    slTc:SetScript("OnValueChanged", function(_, value)
+        local v = math.max(0, math.min(10, math.floor(value + 0.5)))
+        tcVal:SetText((v == 0) and "Auto" or tostring(v))
+        if updatingUI then return end
+        local cfg = RG:EnsureDB()
+        cfg.forceTargetCount = v
+        if v > 0 and cfg.forceSingleTarget then
+            cfg.forceSingleTarget = false
+            if panel.checkboxes.forceSingleTarget then
+                panel.checkboxes.forceSingleTarget:SetChecked(false)
+            end
+        end
+        if RG.EvaluateRotation then RG:EvaluateRotation() end
+        if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+    end)
+    panel.targetCountSlider = slTc; panel.targetCountVal = tcVal
+
+    local kbHint = tab2:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    kbHint:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -214)
+    kbHint:SetText("|cff94A3B8Tip: Bind quick toggles in ESC -> Key Bindings -> RotaGlow (ST / On-Off / CD-Only).|r")
+
+    local d2b = tab2:CreateTexture(nil, "ARTWORK")
+    d2b:SetHeight(1); d2b:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -236); d2b:SetPoint("TOPRIGHT", tab2, "TOPRIGHT", -16, -236)
+    d2b:SetColorTexture(0.28, 0.33, 0.42, 0.65)
+
+    local hudHdr = tab2:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    hudHdr:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -248); hudHdr:SetText("|cffE5B842Floating Spell HUD|r")
+
+    local hsLbl = tab2:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    hsLbl:SetPoint("TOPLEFT", tab2, "TOPLEFT", 288, -296); hsLbl:SetText("HUD Icon Size (px)")
+    local slHs = CreateStyledSlider(tab2, 288, -314, 175, 32, 96, 2)
+    local hsVal = tab2:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    hsVal:SetPoint("LEFT", slHs, "RIGHT", 10, 0)
+    slHs:SetScript("OnValueChanged", function(_, value)
+        local v = math.max(32, math.min(96, math.floor(value + 0.5)))
+        hsVal:SetText(tostring(v) .. "px")
+        if updatingUI then return end
+        RG:EnsureDB().hudSize = v
+        if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+    end)
+    panel.hudSizeSlider = slHs; panel.hudSizeVal = hsVal
+
+    local resetHudBtn = CreateFrame("Button", nil, tab2, "UIPanelButtonTemplate")
+    resetHudBtn:SetSize(160, 24); resetHudBtn:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -330)
+    resetHudBtn:SetText("Reset HUD Position")
+    resetHudBtn:SetScript("OnClick", function()
+        if RG.ResetHudPosition then RG:ResetHudPosition() end
+        RG.Print("Floating Spell HUD position reset.")
+    end)
+
+    -- Always-visible bottom action buttons
     local resetBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     resetBtn:SetSize(150, 24); resetBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -514)
     resetBtn:SetText("Reset to Defaults")
@@ -453,8 +659,10 @@ function RG:RegisterOptionsPanel()
         local cfg = RG:EnsureDB()
         for k, v in pairs(RG.DEFAULTS) do cfg[k] = v end
         RG:ResetSmartColors(); previewOverrideKey = nil
+        if RG.ResetHudPosition then RG:ResetHudPosition() end
         if RG.RestartRotationLoop then RG:RestartRotationLoop() end
         if RG.RefreshActiveGlows then RG:RefreshActiveGlows() end
+        if RG.EvaluateRotation then RG:EvaluateRotation() end
         RG:RefreshOptionsPanel()
         RG.Print("Settings reset to defaults.")
     end)
@@ -471,12 +679,16 @@ function RG:RegisterOptionsPanel()
         if RG.OpenCustomEditor then RG:OpenCustomEditor() end
     end)
 
-    panel:SetScript("OnShow", function() RG:RefreshOptionsPanel() end)
+    panel:SetScript("OnShow", function()
+        SelectTab(activeTab)
+        RG:RefreshOptionsPanel()
+    end)
     panel:SetScript("OnHide", function()
         previewOverrideKey = nil
         if panel.previewBtn then RG:HideGlow(panel.previewBtn, "_rg_panel_preview") end
     end)
     optionsPanel = panel
+    SelectTab(1)
 
     if _G.Settings and _G.Settings.RegisterCanvasLayoutCategory and _G.Settings.RegisterAddOnCategory then
         local category = _G.Settings.RegisterCanvasLayoutCategory(panel, "RotaGlow")

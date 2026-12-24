@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Feature Parity Update (6 Clean-Room Additions, Zero External Libraries):**
+  - **Floating Single-Icon Spell HUD (`Core\HudFrame.lua`):** Optional movable, click-through-when-locked HUD displaying the next recommended spell (using your chosen glow style, color, shimmer mix, and OOR pulsing), cooldown spiral, hotkey text, active mode badge (`ST` / `x3` / `CD-ONLY`), and up to 3 prioritized secondary side icons (`INT` → `DEF` → `CD` → `TRK` → `USE`), plus `Disable Bar Glows (HUD Only)`.
+  - **Force Single-Target & Target Count Override:** Toggle single-target mode (`/rg st`) or fix target count `1–10` (`/rg targets <auto|1-10>`) directly from Options or via native WoW Key Bindings (`Bindings.xml`: `ESC → Key Bindings → RotaGlow`).
+  - **Automatic Interrupt Detection:** Secret-safe `UnitCastingInfo` / `UnitChannelInfo` target castbar watcher with instant event-driven evaluation across all interrupt classes, customizable Electric Cyan `Interrupt` smart color, and `ctx.CanInterrupt()`.
+  - **On-Use Trinkets & Combat Consumables:** Ready on-use trinket highlighting (slots `13`/`14`, including `/use 13` and `/use 14` macros) and curated combat consumables (`hp < 35%`, `mana < 35%`, Rogue Thistle Tea, Warrior Mighty Rage, offensive potions) checked O(bar items) only, plus `ctx.GlowItem(itemId, enable)`.
+  - **Granular Controls & Modes:** Split `Offensive Cooldown Glows`, `Defensive Glows`, `Auto-Interrupt Highlights`, `On-Use Trinkets`, `Combat Consumables`, plus `CD-Only Mode` (`/rg cdonly`) and `Combat-Only Mode` (`/rg combat`).
+  - **Built-in Spell, Aura & Item ID Tooltips (`Core\TooltipID.lua`):** Secret-safe, deduplicated `TooltipDataProcessor` post-call ID display (with legacy fallback) toggleable in Options or `/rg tooltip on|off`.
+  - **2-Tab Blizzard Options UI (`Core\Options.lua`):** Reorganized into `Visuals & Glow` (with symmetrical 4×2 8-color swatch grid) and `Combat, HUD & Tools` tabs with zero vertical overflow.
+  - Added `Copyright (c) 2026 Hachi (realHachiDog). All Rights Reserved.` headers across all modified and new core modules.
 - **Phase 5 — Deep Self-Audit & Polish:**
   - Pre-built O(1) rank-agnostic class lookup tables (`durationByName`, `dotByName`, `shortBuffByName`, `playerScopedByName`) on module load so every Classic/Forever spell rank resolves durations, DoT colors, and stacks accurately without scanning tables.
   - Added cached macro body token matching (`GetButtonsMatchingTokens`) in `Core\ActionBars.lua` so `/use Spellstone` / `/use Instant Poison` macros receive orange Weapon Buff reminders.

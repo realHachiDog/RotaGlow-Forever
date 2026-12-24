@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Hachi (realHachiDog). All Rights Reserved.
 -- RotaGlow - Core\CombatEngine.lua
 -- Clean-room WoW: Forever (16001) secret-safe combat & rotation evaluation engine
 -- Uses ONLY the active class module's spell durations (zero 30k-line table!).
@@ -10,11 +11,51 @@ local WipeTable          = RG.WipeTable
 local GetSpellNameSafe   = RG.GetSpellNameSafe
 local NormalizeSpellName = RG.NormalizeSpellName
 
-local legacyGetSpellCooldown = rawget(_G, "GetSpellCooldown")
-local legacyCheckInteract    = rawget(_G, "CheckInteractDistance")
-local legacyIsSpellInRange   = rawget(_G, "IsSpellInRange")
-local legacyGetTotemInfo     = rawget(_G, "GetTotemInfo")
-local legacyGetTotemDuration = rawget(_G, "GetTotemDuration")
+local legacyGetSpellCooldown      = rawget(_G, "GetSpellCooldown")
+local legacyCheckInteract         = rawget(_G, "CheckInteractDistance")
+local legacyIsSpellInRange        = rawget(_G, "IsSpellInRange")
+local legacyGetTotemInfo          = rawget(_G, "GetTotemInfo")
+local legacyGetTotemDuration      = rawget(_G, "GetTotemDuration")
+local legacyGetItemCooldown       = rawget(_G, "GetItemCooldown")
+local legacyGetItemSpell          = rawget(_G, "GetItemSpell")
+local legacyGetItemCount          = rawget(_G, "GetItemCount")
+local legacyGetInventoryItemCD    = rawget(_G, "GetInventoryItemCooldown")
+
+local CLASS_INTERRUPTS = {
+    ROGUE   = { 1766 },         -- Kick
+    MAGE    = { 2139 },         -- Counterspell
+    SHAMAN  = { 8042, 57994 },  -- Earth Shock / Wind Shear
+    WARRIOR = { 6552, 72 },     -- Pummel / Shield Bash
+    WARLOCK = { 19244, 19647 }, -- Spell Lock
+    PRIEST  = { 15487 },        -- Silence
+    HUNTER  = { 34490 },        -- Silencing Shot
+    DRUID   = { 16979 },        -- Feral Charge (Bear)
+    PALADIN = {},
+}
+
+-- Curated Forever / Classic combat consumable rules (checked O(bar items) only)
+local CONSUMABLE_RULES = {
+    -- Healing potions & Healthstones (HP < 35%)
+    [13446] = { kind = "hp", threshold = 35 }, -- Major Healing Potion
+    [3928]  = { kind = "hp", threshold = 35 }, -- Superior Healing Potion
+    [1710]  = { kind = "hp", threshold = 35 }, -- Greater Healing Potion
+    [5512]  = { kind = "hp", threshold = 35 }, -- Healthstone
+    [9421]  = { kind = "hp", threshold = 35 }, -- Major Healthstone
+    [19013] = { kind = "hp", threshold = 35 }, -- Master Healthstone
+    [19012] = { kind = "hp", threshold = 35 }, -- Master Healthstone (rank)
+    [22103] = { kind = "hp", threshold = 35 }, -- Master Healthstone (rank)
+    -- Mana potions & Runes (Mana < 35%)
+    [13444] = { kind = "mana", threshold = 35 }, -- Major Mana Potion
+    [13443] = { kind = "mana", threshold = 35 }, -- Superior Mana Potion
+    [6149]  = { kind = "mana", threshold = 35 }, -- Greater Mana Potion
+    [20520] = { kind = "mana", threshold = 35 }, -- Dark Rune
+    [12662] = { kind = "mana", threshold = 35 }, -- Demonic Rune
+    -- Offensive combat consumables
+    [7676]  = { kind = "energy", class = "ROGUE", threshold = 40 }, -- Thistle Tea
+    [13442] = { kind = "combat", class = "WARRIOR" },               -- Mighty Rage Potion
+    [22839] = { kind = "combat" },                                  -- Destruction Potion
+    [22838] = { kind = "combat" },                                  -- Haste Potion
+}
 
 -- Secret-safe reusable hidden Cooldown widget for DurationObject checks
 local scratchCooldown = nil
@@ -76,11 +117,12 @@ end
 local function ShouldEvaluateRotation()
     local cfg = RG:EnsureDB()
     if not cfg.enabled then return false end
-    if not IsTargetAliveEnemy() then
-        return (not cfg.enemyTargetOnly) and (UnitAffectingCombat and UnitAffectingCombat("player") or false)
+    local inCombat = (UnitAffectingCombat and UnitAffectingCombat("player")) or false
+    if cfg.combatOnly and not inCombat then
+        return false
     end
-    if cfg.enemyTargetOnly then
-        return true
+    if not IsTargetAliveEnemy() then
+        return (not cfg.enemyTargetOnly) and inCombat
     end
     return true
 end
@@ -366,9 +408,175 @@ function RG:GetEnemyPlateCount()
 end
 
 function RG:GetSmartAoe()
+    local cfg = RG:EnsureDB()
+    if cfg.forceSingleTarget then
+        return IsTargetAliveEnemy() and 1 or 0
+    end
+    if type(cfg.forceTargetCount) == "number" and cfg.forceTargetCount >= 1 then
+        return cfg.forceTargetCount
+    end
     local cnt = self:GetEnemyPlateCount()
     if cnt == 0 and IsTargetAliveEnemy() then return 1 end
     return cnt
+end
+
+function RG:IsTargetCastingInterruptible()
+    if not IsTargetAliveEnemy() then return false end
+    if UnitCastingInfo then
+        local ok, name, _, _, _, _, _, _, notInterruptible = pcall(UnitCastingInfo, "target")
+        if ok and not IsSecretValue(name) and type(name) == "string" and name ~= "" then
+            if IsSecretValue(notInterruptible) or notInterruptible ~= true then
+                return true
+            end
+        end
+    end
+    if UnitChannelInfo then
+        local ok, name, _, _, _, _, _, notInterruptible = pcall(UnitChannelInfo, "target")
+        if ok and not IsSecretValue(name) and type(name) == "string" and name ~= "" then
+            if IsSecretValue(notInterruptible) or notInterruptible ~= true then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function GetItemSpellIdSafe(itemId)
+    if type(itemId) ~= "number" then return nil, false end
+    if C_Item and C_Item.GetItemSpell then
+        local ok, spName, spId = pcall(C_Item.GetItemSpell, itemId)
+        if ok then
+            local hasSpell = (not IsSecretValue(spName) and type(spName) == "string" and spName ~= "")
+                or (not IsSecretValue(spId) and type(spId) == "number" and spId > 0)
+            local sid = (not IsSecretValue(spId) and type(spId) == "number" and spId > 0) and spId or nil
+            return sid, hasSpell
+        end
+    end
+    if type(legacyGetItemSpell) == "function" then
+        local ok, spName, spId = pcall(legacyGetItemSpell, itemId)
+        if ok then
+            local hasSpell = (not IsSecretValue(spName) and type(spName) == "string" and spName ~= "")
+                or (not IsSecretValue(spId) and type(spId) == "number" and spId > 0)
+            local sid = (not IsSecretValue(spId) and type(spId) == "number" and spId > 0) and spId or nil
+            return sid, hasSpell
+        end
+    end
+    return nil, false
+end
+
+local function IsItemReady(itemId, slotId)
+    if type(itemId) ~= "number" then return false end
+    if slotId and type(legacyGetInventoryItemCD) == "function" then
+        local ok, st, dur, enable = pcall(legacyGetInventoryItemCD, "player", slotId)
+        if ok and not IsSecretValue(st) and not IsSecretValue(dur) and not IsSecretValue(enable) then
+            if enable == 0 then return false end
+            if (dur or 0) <= 1.6 then return true end
+            return ((st or 0) + (dur or 0) - GetTime()) <= 0
+        end
+        return false
+    end
+
+    if C_Item and C_Item.GetItemCount then
+        local okC, cnt = pcall(C_Item.GetItemCount, itemId)
+        if okC and not IsSecretValue(cnt) and type(cnt) == "number" and cnt <= 0 then
+            return false
+        end
+    elseif type(legacyGetItemCount) == "function" then
+        local okC, cnt = pcall(legacyGetItemCount, itemId)
+        if okC and not IsSecretValue(cnt) and type(cnt) == "number" and cnt <= 0 then
+            return false
+        end
+    end
+
+    if C_Container and C_Container.GetItemCooldown then
+        local ok, st, dur, enable = pcall(C_Container.GetItemCooldown, itemId)
+        if ok and not IsSecretValue(st) and not IsSecretValue(dur) and not IsSecretValue(enable) then
+            if enable == 0 then return false end
+            if (dur or 0) <= 1.6 then return true end
+            return ((st or 0) + (dur or 0) - GetTime()) <= 0
+        end
+    elseif type(legacyGetItemCooldown) == "function" then
+        local ok, st, dur, enable = pcall(legacyGetItemCooldown, itemId)
+        if ok and not IsSecretValue(st) and not IsSecretValue(dur) and not IsSecretValue(enable) then
+            if enable == 0 then return false end
+            if (dur or 0) <= 1.6 then return true end
+            return ((st or 0) + (dur or 0) - GetTime()) <= 0
+        end
+    end
+    return false
+end
+
+local function ListHasItem(list, itemId)
+    for i = 1, #list do
+        if list[i].itemId == itemId then return true end
+    end
+    return false
+end
+
+local function ListHasKind(list, kind)
+    for i = 1, #list do
+        if list[i].kind == kind then return true end
+    end
+    return false
+end
+
+local function AppendReadyTrinkets(list, cfg)
+    if not GetInventoryItemID then return end
+    for slot = 13, 14 do
+        local ok, itemId = pcall(GetInventoryItemID, "player", slot)
+        if ok and not IsSecretValue(itemId) and type(itemId) == "number" and itemId > 0 then
+            local spId, hasOnUse = GetItemSpellIdSafe(itemId)
+            if hasOnUse and IsItemReady(itemId, slot) and not ListHasItem(list, itemId) then
+                local btns = RG.GetButtonsForItem and RG:GetButtonsForItem(itemId, slot, spId) or nil
+                if (btns and #btns > 0) or cfg.hudEnabled then
+                    list[#list + 1] = { kind = "trinket", itemId = itemId, slotId = slot, spellId = spId }
+                end
+            end
+        end
+    end
+end
+
+local function AppendReadyConsumables(list, classFile)
+    if not RG.buttonsByItemId or next(RG.buttonsByItemId) == nil then return end
+    local hpPct = nil
+    local manaPct = nil
+    local energyVal = nil
+    for itemId, btns in pairs(RG.buttonsByItemId) do
+        local rule = CONSUMABLE_RULES[itemId]
+        if rule and btns and #btns > 0 and not ListHasItem(list, itemId) then
+            if (not rule.class) or rule.class == classFile then
+                local okCond = false
+                if rule.kind == "hp" then
+                    if hpPct == nil then
+                        if UnitHealth and UnitHealthMax then
+                            local okH, hp = pcall(UnitHealth, "player")
+                            local okM, mx = pcall(UnitHealthMax, "player")
+                            if okH and okM and not IsSecretValue(hp) and not IsSecretValue(mx) and type(hp) == "number" and type(mx) == "number" and mx > 0 then
+                                hpPct = (hp / mx) * 100
+                            else
+                                hpPct = 100
+                            end
+                        else
+                            hpPct = 100
+                        end
+                    end
+                    okCond = (hpPct < rule.threshold)
+                elseif rule.kind == "mana" then
+                    if manaPct == nil then manaPct = RG:GetPower("mana", true) end
+                    okCond = (manaPct < rule.threshold)
+                elseif rule.kind == "energy" then
+                    if energyVal == nil then energyVal = RG:GetPower("energy", false) end
+                    okCond = (energyVal < rule.threshold)
+                elseif rule.kind == "combat" then
+                    okCond = true
+                end
+                if okCond and IsItemReady(itemId, nil) then
+                    local spId = GetItemSpellIdSafe(itemId)
+                    list[#list + 1] = { kind = "consumable", itemId = itemId, spellId = spId }
+                end
+            end
+        end
+    end
 end
 
 function RG:IsNear(yards)
@@ -466,6 +674,12 @@ ctx.GlowCooldown            = MakeCtxFn(function(spellId, enable) AddSecondary("
 ctx.GlowDefensive           = MakeCtxFn(function(spellId, enable) AddSecondary("defensive", spellId, enable) end)
 ctx.GlowDefensiveHPMidnight = ctx.GlowDefensive
 ctx.GlowInterrupt           = MakeCtxFn(function(spellId, enable) AddSecondary("interrupt", spellId, enable) end)
+ctx.CanInterrupt            = MakeCtxFn(function() return RG:IsTargetCastingInterruptible() end)
+ctx.GlowItem                = MakeCtxFn(function(itemId, enable)
+    if enable == false or type(itemId) ~= "number" then return end
+    local spId = GetItemSpellIdSafe(itemId)
+    pendingSecondary[#pendingSecondary + 1] = { kind = "consumable", itemId = itemId, spellId = spId }
+end)
 RG.FormulaContext = ctx
 
 local lastErrorAt = 0
@@ -477,6 +691,7 @@ function RG:EvaluateRotation()
     if not cfg.enabled or (not customFn and not self.activeClass) then
         if self.ClearRotationGlows then self:ClearRotationGlows() end
         if self.ClearSecondaryGlows then self:ClearSecondaryGlows() end
+        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil) end
         return
     end
     if not ShouldEvaluateRotation() then
@@ -486,6 +701,7 @@ function RG:EvaluateRotation()
         end
         if self.ClearRotationGlows then self:ClearRotationGlows() end
         if self.ClearSecondaryGlows then self:ClearSecondaryGlows() end
+        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil) end
         return
     end
 
@@ -503,6 +719,32 @@ function RG:EvaluateRotation()
         return
     end
 
+    -- Automatic interrupt detection (target castbar)
+    if cfg.showInterrupts and self:IsTargetCastingInterruptible() and not ListHasKind(pendingSecondary, "interrupt") then
+        local mod = self.activeClass
+        local intList = (mod and mod.interrupts) or (cf and CLASS_INTERRUPTS[cf])
+        if type(intList) == "table" then
+            for i = 1, #intList do
+                local sid = intList[i]
+                local usableOnUi = self:HasSpellOnBars(sid) or (cfg.hudEnabled and self:IsSpellKnownByNameOrId(sid))
+                if usableOnUi and not self:IsSpellOnCooldown(sid, true) then
+                    pendingSecondary[#pendingSecondary + 1] = { kind = "interrupt", spellId = sid }
+                    break
+                end
+            end
+        end
+    end
+
+    local inCombat = (UnitAffectingCombat and UnitAffectingCombat("player")) or false
+    if inCombat then
+        if cfg.showTrinkets then
+            AppendReadyTrinkets(pendingSecondary, cfg)
+        end
+        if cfg.showConsumables then
+            AppendReadyConsumables(pendingSecondary, cf)
+        end
+    end
+
     if self.ApplyRotationGlows then
         self:ApplyRotationGlows(type(nextSpellId) == "number" and nextSpellId or nil, pendingSecondary)
     end
@@ -516,6 +758,7 @@ function RG:StopRotationLoop()
     rotTicker = nil
     if self.ClearRotationGlows then self:ClearRotationGlows() end
     if self.ClearSecondaryGlows then self:ClearSecondaryGlows() end
+    if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil) end
 end
 
 function RG:StartRotationLoop()
@@ -647,6 +890,27 @@ ceEv:SetScript("OnEvent", function(_, event, arg1, _, arg3)
         if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
         RG:EvaluateRotation()
     else
+        RG:EvaluateRotation()
+    end
+end)
+
+-- Dedicated target-cast watcher for instant (0ms) interrupt detection
+local targetCastEv = CreateFrame("Frame")
+if targetCastEv.RegisterUnitEvent then
+    targetCastEv:RegisterUnitEvent("UNIT_SPELLCAST_START", "target")
+    targetCastEv:RegisterUnitEvent("UNIT_SPELLCAST_STOP", "target")
+    targetCastEv:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_START", "target")
+    targetCastEv:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_STOP", "target")
+    targetCastEv:RegisterUnitEvent("UNIT_SPELLCAST_INTERRUPTED", "target")
+else
+    targetCastEv:RegisterEvent("UNIT_SPELLCAST_START")
+    targetCastEv:RegisterEvent("UNIT_SPELLCAST_STOP")
+    targetCastEv:RegisterEvent("UNIT_SPELLCAST_CHANNEL_START")
+    targetCastEv:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP")
+    targetCastEv:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
+end
+targetCastEv:SetScript("OnEvent", function(_, _, unit)
+    if unit == "target" then
         RG:EvaluateRotation()
     end
 end)
