@@ -80,6 +80,14 @@ local function BuildQuickMenu()
             end,
         },
         {
+            label = L["MM_PAUSE"] or "Pause Rotation",
+            getState = function() return RG.paused end,
+            onClick = function()
+                if _G.RotaGlow_TogglePause then _G.RotaGlow_TogglePause() end
+                RefreshQuickMenuRows()
+            end,
+        },
+        {
             label = L["MM_FORCE_ST"] or "Force Single-Target",
             getState = function(c) return c.forceSingleTarget end,
             onClick = function()
@@ -92,6 +100,23 @@ local function BuildQuickMenu()
             getState = function(c) return c.cdOnlyMode end,
             onClick = function()
                 if _G.RotaGlow_ToggleCDOnly then _G.RotaGlow_ToggleCDOnly() end
+                RefreshQuickMenuRows()
+            end,
+        },
+        {
+            label = L["MM_BOSS_CD"] or "Boss/Elite-Only CDs",
+            getState = function(c) return c.bossOnlyCooldowns end,
+            onClick = function()
+                local c = RG:EnsureDB(); c.bossOnlyCooldowns = not c.bossOnlyCooldowns
+                if RG.EvaluateRotation then RG:EvaluateRotation() end
+                if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+                RefreshQuickMenuRows()
+            end,
+        },
+        {
+            label = L["MM_CYCLE_MODE"] or "Cycle Mode (Auto/ST/AoE/CD)",
+            onClick = function()
+                if _G.RotaGlow_CycleMode then _G.RotaGlow_CycleMode() end
                 RefreshQuickMenuRows()
             end,
         },
@@ -298,8 +323,10 @@ function RG:InitMinimapButton()
         GameTooltip:AddLine("|cff38D975" .. cf .. " / " .. specName .. "|r", 1, 1, 1)
 
         local flags = {}
+        if RG.paused then flags[#flags + 1] = "PAUSED" end
         if c.forceSingleTarget then flags[#flags + 1] = "ST" end
         if c.cdOnlyMode then flags[#flags + 1] = "CD-Only" end
+        if c.bossOnlyCooldowns then flags[#flags + 1] = "BossCD" end
         if c.hudEnabled then flags[#flags + 1] = "HUD" end
         if #flags > 0 then
             GameTooltip:AddLine("|cffFFD933" .. table.concat(flags, " • ") .. "|r")

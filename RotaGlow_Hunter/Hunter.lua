@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Hachi (realHachiDog). All Rights Reserved.
 -- RotaGlow_Hunter - LoadOnDemand Hunter module (WoW: Forever 16001)
 
 local RG = _G.RotaGlow
@@ -13,12 +14,14 @@ local HUNTER = {
     durations = {
         [1978]    = 15,  -- Serpent Sting
         [1130]    = 120, -- Hunter's Mark
-        [1310687] = 10,  -- Sniper Shot
+        [1310687] = 10,  -- Sniper Shot (alt)
+        [1310786] = 10,  -- Sniper Shot (Forever)
         [3045]    = 15,  -- Rapid Fire
     },
     dots = {
         [1978]    = true,
         [1310687] = true,
+        [1310786] = true,
     },
     shortBuffs = {
         [3045] = 15, -- Rapid Fire
@@ -42,15 +45,22 @@ local function EvaluateHunter(ctx, spec)
         if not ctx.IsSpellOnCooldown(2973, true) then return 2973 end -- Raptor Strike
     end
 
-    if not ctx.IsTrackedAuraActive(1130) and not ctx.IsSpellOnCooldown(1130, true) then return 1130 end -- Hunter's Mark
-    if spec == 1 and not ctx.IsSpellOnCooldown(1293241, true) then return 1293241 end                   -- Summon Hawk (BM)
-    if spec == 2 and not ctx.IsSpellOnCooldown(1310687, true) then return 1310687 end                   -- Sniper Shot (MM)
-    if not ctx.IsTrackedAuraActive(1978) and not ctx.IsSpellOnCooldown(1978, true) then return 1978 end -- Serpent Sting
-    if aoe >= 2 and not ctx.IsSpellOnCooldown(2643, true) then return 2643 end                          -- Multi-Shot
-    if not ctx.IsSpellOnCooldown(19434, true) then return 19434 end                                     -- Aimed Shot
-    if not ctx.IsSpellOnCooldown(2643, true) then return 2643 end                                       -- Multi-Shot
-    if not ctx.IsSpellOnCooldown(3044, true) then return 3044 end                                       -- Arcane Shot
-    if not ctx.IsSpellOnCooldown(2973, true) then return 2973 end                                       -- Raptor Strike
+    if (ctx.IsBossOrElite() or ctx.TimeToDie() >= 10) and not ctx.IsTrackedAuraActive(1130) and not ctx.IsSpellOnCooldown(1130, true) then
+        return 1130 -- Hunter's Mark
+    end
+    if spec == 1 and not ctx.IsSpellOnCooldown(1293241, true) then return 1293241 end -- Summon Hawk (BM)
+    if spec == 2 then
+        if ctx.HasSpell(1310786) and not ctx.IsSpellOnCooldown(1310786, true) then return 1310786 end -- Sniper Shot (Forever)
+        if not ctx.IsSpellOnCooldown(1310687, true) then return 1310687 end                           -- Sniper Shot (alt)
+    end
+    if (ctx.IsBossOrElite() or ctx.TimeToDie() >= 8) and not ctx.IsTrackedAuraActive(1978) and not ctx.IsSpellOnCooldown(1978, true) then
+        return 1978 -- Serpent Sting
+    end
+    if aoe >= 2 and not ctx.IsSpellOnCooldown(2643, true) then return 2643 end -- Multi-Shot
+    if not ctx.IsSpellOnCooldown(19434, true) then return 19434 end            -- Aimed Shot
+    if not ctx.IsSpellOnCooldown(2643, true) then return 2643 end              -- Multi-Shot
+    if not ctx.IsSpellOnCooldown(3044, true) then return 3044 end              -- Arcane Shot
+    if not ctx.IsSpellOnCooldown(2973, true) then return 2973 end              -- Raptor Strike
     return nil
 end
 

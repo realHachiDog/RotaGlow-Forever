@@ -1021,7 +1021,7 @@ function RG:HideAllGlows(includeBuffs, includeExternal)
         WipeTable(activeWeaponButtons)
     end
     if self.UpdateHudDisplay and not RG:EnsureDB().enabled then
-        self:UpdateHudDisplay(nil, nil, nil)
+        self:UpdateHudDisplay(nil, nil, nil, nil)
     end
 end
 
@@ -1057,10 +1057,15 @@ end
 local desiredRotScratch = {}
 local desiredSecScratch = {}
 local filteredSecScratch = {}
-function RG:ApplyRotationGlows(nextSpellId, secondaryList, secondSpellId)
+function RG:ApplyRotationGlows(nextSpellId, secondaryList, secondSpellId, thirdSpellId)
     local cfg = RG:EnsureDB()
 
-    -- Filter secondary recommendations by granular toggles
+    -- Filter secondary recommendations by granular toggles & Boss-Only CD filter
+    local allowOffCD = cfg.showCooldowns and (
+        (not cfg.bossOnlyCooldowns)
+        or (RG.IsTargetBossOrElite and RG:IsTargetBossOrElite())
+        or (RG.GetTargetTTD and RG:GetTargetTTD() >= 25)
+    )
     WipeTable(filteredSecScratch)
     if type(secondaryList) == "table" then
         for i = 1, #secondaryList do
@@ -1068,7 +1073,7 @@ function RG:ApplyRotationGlows(nextSpellId, secondaryList, secondSpellId)
             if req and req.kind then
                 local allow = false
                 if req.kind == "cooldown" then
-                    allow = cfg.showCooldowns and true or false
+                    allow = allowOffCD and true or false
                 elseif req.kind == "defensive" then
                     allow = cfg.showDefensives and true or false
                 elseif req.kind == "interrupt" then
@@ -1087,10 +1092,11 @@ function RG:ApplyRotationGlows(nextSpellId, secondaryList, secondSpellId)
 
     local primarySpellId = (not cfg.cdOnlyMode and type(nextSpellId) == "number") and nextSpellId or nil
     local nextUpId = (not cfg.cdOnlyMode and type(secondSpellId) == "number") and secondSpellId or nil
+    local afterId = (not cfg.cdOnlyMode and type(thirdSpellId) == "number") and thirdSpellId or nil
 
     -- Always update the Floating Spell HUD (even when bar glows are disabled!)
     if self.UpdateHudDisplay then
-        self:UpdateHudDisplay(primarySpellId, filteredSecScratch, nextUpId)
+        self:UpdateHudDisplay(primarySpellId, filteredSecScratch, nextUpId, afterId)
     end
 
     if cfg.disableBarGlow then
@@ -1238,8 +1244,8 @@ local CLASS_BUFF_GROUPS = {
     },
     SHAMAN = { { ids = { 324, 408510 }, dur = 600 } },
     HUNTER = {
-        { ids = { 13165, 13163, 20043, 5118, 13159, 13161 }, dur = 0 },
-        { ids = { 19506 }, dur = 1800 },
+        { ids = { 13165, 13163, 20043, 5118, 13159, 13161, 415423 }, dur = 0 },
+        { ids = { 19506, 1299346 }, dur = 1800 },
     },
     WARRIOR = { { ids = { 6673 }, dur = 120 } },
     ROGUE = {},
@@ -1694,6 +1700,11 @@ function PublicAPI:GetSettings()
         hudLocked = cfg.hudLocked,
         hudSize = cfg.hudSize,
         hudShowNext = cfg.hudShowNext,
+        hudQueueSize = cfg.hudQueueSize,
+        bossOnlyCooldowns = cfg.bossOnlyCooldowns,
+        hpThreshold = cfg.hpThreshold,
+        manaThreshold = cfg.manaThreshold,
+        paused = RG.paused and true or false,
         smartImmuneSkip = cfg.smartImmuneSkip,
         minimapShown = cfg.minimapShown,
         versionCheck = cfg.versionCheck,

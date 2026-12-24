@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Hachi (realHachiDog). All Rights Reserved.
 -- RotaGlow_Warrior - LoadOnDemand Warrior module (WoW: Forever 16001)
 -- Clean-room spell durations & priority lists (zero bloated tables)
 
@@ -12,52 +13,81 @@ local WARRIOR = {
         [3] = "Protection",
     },
     durations = {
-        [772]  = 15, -- Rend
-        [6343] = 30, -- Thunder Clap
-        [1160] = 30, -- Demoralizing Shout
-        [7386] = 30, -- Sunder Armor
-        [2565] = 5,  -- Shield Block
+        [772]     = 15, -- Rend
+        [6343]    = 30, -- Thunder Clap
+        [1160]    = 30, -- Demoralizing Shout
+        [7386]    = 30, -- Sunder Armor
+        [2565]    = 5,  -- Shield Block
+        [402975]  = 20, -- Victorious (Forever)
+        [1282733] = 5,  -- Overpower Ready (Forever)
     },
     dots = {
         [772] = true, -- Rend
     },
     shortBuffs = {
-        [2565] = 5, -- Shield Block
+        [2565]    = 5,  -- Shield Block
+        [402975]  = 20, -- Victorious
+        [1282733] = 5,  -- Overpower Ready
     },
     playerScoped = {
-        [2565] = true,
+        [2565]    = true,
+        [402975]  = true,
+        [1282733] = true,
     },
     specs = {},
 }
 
+local function TrySlam(ctx)
+    if ctx.HasSpell(1240193) and not ctx.IsSpellOnCooldown(1240193, true) then return 1240193 end -- Slam (Forever)
+    if not ctx.IsSpellOnCooldown(1464, true) then return 1464 end                                 -- Slam (Classic)
+    return nil
+end
+
 -- Spec 1: Arms
 WARRIOR.specs[1] = function(ctx)
-    local aoe  = ctx.SmartAoe()
-    local rage = ctx.Power("rage")
+    local aoe   = ctx.SmartAoe()
+    local rage  = ctx.Power("rage")
+    local hpPct = ctx.HealthPercent("target")
 
-    if not ctx.IsSpellOnCooldown(5308, true) then return 5308 end   -- Execute
+    if (hpPct <= 20 or ctx.IsProcced(5308)) and not ctx.IsSpellOnCooldown(5308, true) then return 5308 end -- Execute
+    if (ctx.IsProcced(402927) or ctx.IsTrackedAuraActive(402975)) and not ctx.IsSpellOnCooldown(402927, true) then
+        return 402927 -- Victory Rush (Forever)
+    end
+    if (ctx.IsProcced(7384) or ctx.IsTrackedAuraActive(1282733)) and not ctx.IsSpellOnCooldown(7384, true) then
+        return 7384 -- Overpower
+    end
     if not ctx.IsSpellOnCooldown(12294, true) then return 12294 end -- Mortal Strike
     if not ctx.IsSpellOnCooldown(7384, true) then return 7384 end   -- Overpower
     if aoe >= 2 and not ctx.IsSpellOnCooldown(12292, true) then
         ctx.GlowCooldown(12292, true)                                -- Sweeping Strikes
     end
-    if not ctx.IsTrackedAuraActive(772) and not ctx.IsSpellOnCooldown(772, true) then return 772 end -- Rend
-    if aoe >= 2 and not ctx.IsSpellOnCooldown(1680, true) then return 1680 end                       -- Whirlwind
-    if rage >= 45 and not ctx.IsSpellOnCooldown(1680, true) then return 1680 end                     -- Whirlwind
-    if aoe >= 2 and rage >= 40 and not ctx.IsSpellOnCooldown(845, true) then return 845 end          -- Cleave
-    if not ctx.IsSpellOnCooldown(1464, true) then return 1464 end                                    -- Slam
-    if rage >= 50 and not ctx.IsSpellOnCooldown(78, true) then return 78 end                         -- Heroic Strike
+    if (ctx.IsBossOrElite() or ctx.TimeToDie() >= 8) and not ctx.IsTrackedAuraActive(772) and not ctx.IsSpellOnCooldown(772, true) then
+        return 772 -- Rend
+    end
+    if aoe >= 2 and not ctx.IsSpellOnCooldown(1680, true) then return 1680 end              -- Whirlwind
+    if rage >= 45 and not ctx.IsSpellOnCooldown(1680, true) then return 1680 end            -- Whirlwind
+    if aoe >= 2 and rage >= 40 and not ctx.IsSpellOnCooldown(845, true) then return 845 end -- Cleave
+    local slam = TrySlam(ctx)
+    if slam then return slam end
+    if rage >= 50 and not ctx.IsSpellOnCooldown(78, true) then return 78 end                -- Heroic Strike
     return nil
 end
 
 -- Spec 2: Fury
 WARRIOR.specs[2] = function(ctx)
-    local aoe  = ctx.SmartAoe()
-    local rage = ctx.Power("rage")
+    local aoe   = ctx.SmartAoe()
+    local rage  = ctx.Power("rage")
+    local hpPct = ctx.HealthPercent("target")
 
-    if not ctx.IsSpellOnCooldown(5308, true) then return 5308 end   -- Execute
+    if (hpPct <= 20 or ctx.IsProcced(5308)) and not ctx.IsSpellOnCooldown(5308, true) then return 5308 end -- Execute
+    if (ctx.IsProcced(402927) or ctx.IsTrackedAuraActive(402975)) and not ctx.IsSpellOnCooldown(402927, true) then
+        return 402927 -- Victory Rush (Forever)
+    end
     if not ctx.IsSpellOnCooldown(23881, true) then return 23881 end -- Bloodthirst
     if not ctx.IsSpellOnCooldown(1680, true) then return 1680 end   -- Whirlwind
+    if (ctx.IsProcced(7384) or ctx.IsTrackedAuraActive(1282733)) and not ctx.IsSpellOnCooldown(7384, true) then
+        return 7384 -- Overpower
+    end
     if not ctx.IsSpellOnCooldown(29801, true) then return 29801 end -- Rampage
     if not ctx.IsSpellOnCooldown(7384, true) then return 7384 end   -- Overpower
     if aoe >= 2 and rage >= 45 and not ctx.IsSpellOnCooldown(845, true) then return 845 end -- Cleave

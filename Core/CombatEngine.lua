@@ -22,6 +22,7 @@ local legacyGetItemCount          = rawget(_G, "GetItemCount")
 local legacyGetInventoryItemCD    = rawget(_G, "GetInventoryItemCooldown")
 local legacyGetBaseCooldown       = rawget(_G, "GetSpellBaseCooldown")
 local legacyCombatLogGetInfo      = rawget(_G, "CombatLogGetCurrentEventInfo")
+local legacyIsSpellOverlayed      = rawget(_G, "IsSpellOverlayed")
 
 local MECHANICAL_NAMES = {
     mechanical  = true,
@@ -38,7 +39,8 @@ local BLEED_POISON_SPELLS = {
     [1943]    = true, -- Rupture (Rogue)
     [703]     = true, -- Garrote (Rogue)
     [1310703] = true, -- Venom (Rogue Forever)
-    [1329549] = true, -- Shank (Rogue Forever)
+    [1329283] = true, -- Shank (Rogue Forever)
+    [1329549] = true, -- Shank (alt rank)
     [772]     = true, -- Rend (Warrior)
     [1079]    = true, -- Rip (Druid)
     [1822]    = true, -- Rake (Druid)
@@ -50,8 +52,32 @@ local immuneByTarget   = {} -- [unitKey] = { [normSpellName] = true }
 local lastCastSpellKey = nil
 local lastCastAt       = 0
 local simulatingNext   = false
-local simSpellId       = nil
-local simSpellKey      = nil
+local simCount         = 0
+local simSpellIds      = {}
+local simSpellKeys     = {}
+
+-- Time-To-Die (TTD) smoothed estimator state
+local ttdTargetKey = nil
+local ttdStartTime = 0
+local ttdStartHp   = 0
+local ttdEstimate  = 999
+
+local function MatchesSimulated(spellId, normKey)
+    if not simulatingNext or simCount == 0 then return false end
+    for i = 1, simCount do
+        if simSpellIds[i] == spellId then return true end
+        local sk = simSpellKeys[i]
+        if sk and normKey == sk then return true end
+    end
+    return false
+end
+
+local function ResetTTD()
+    ttdTargetKey = nil
+    ttdStartTime = 0
+    ttdStartHp   = 0
+    ttdEstimate  = 999
+end
 
 local function GetBaseCooldownMsSafe(spellId)
     if type(spellId) ~= "number" then return 0 end
@@ -67,14 +93,14 @@ local function GetBaseCooldownMsSafe(spellId)
 end
 
 local CLASS_INTERRUPTS = {
-    ROGUE   = { 1766 },         -- Kick
-    MAGE    = { 2139 },         -- Counterspell
-    SHAMAN  = { 8042, 57994 },  -- Earth Shock / Wind Shear
-    WARRIOR = { 6552, 72 },     -- Pummel / Shield Bash
-    WARLOCK = { 19244, 19647 }, -- Spell Lock
-    PRIEST  = { 15487 },        -- Silence
-    HUNTER  = { 34490 },        -- Silencing Shot
-    DRUID   = { 16979 },        -- Feral Charge (Bear)
+    ROGUE   = { 1766 },           -- Kick
+    MAGE    = { 2139 },           -- Counterspell
+    SHAMAN  = { 8042, 57994 },    -- Earth Shock / Wind Shear
+    WARRIOR = { 6552, 72 },       -- Pummel / Shield Bash
+    WARLOCK = { 19244, 19647 },   -- Spell Lock
+    PRIEST  = { 15487 },          -- Silence
+    HUNTER  = { 34490 },          -- Silencing Shot
+    DRUID   = { 1238122, 16979 }, -- Feral Charge Interrupt (Forever / Classic)
     PALADIN = {},
 }
 
@@ -161,7 +187,7 @@ end
 
 local function ShouldEvaluateRotation()
     local cfg = RG:EnsureDB()
-    if not cfg.enabled then return false end
+    if not cfg.enabled or RG.paused then return false end
     local inCombat = (UnitAffectingCombat and UnitAffectingCombat("player")) or false
     if cfg.combatOnly and not inCombat then
         return false
@@ -294,6 +320,88 @@ local function CheckCooldownViewerAura(spellId)
 end
 
 -- Public Engine Query Functions
+function RG:IsSpellProcced(spellId)
+    if type(spellId) ~= "number" then return false end
+    local rankId = self:ResolveHighestRank(spellId) or spellId
+    if C_SpellActivationOverlay and C_SpellActivationOverlay.IsSpellOverlayed then
+        local ok, res = pcall(C_SpellActivationOverlay.IsSpellOverlayed, rankId)
+        if ok and not IsSecretValue(res) and res == true then return true end
+        if rankId ~= spellId then
+            local ok2, res2 = pcall(C_SpellActivationOverlay.IsSpellOverlayed, spellId)
+            if ok2 and not IsSecretValue(res2) and res2 == true then return true end
+        end
+    end
+    if type(legacyIsSpellOverlayed) == "function" then
+        local ok, res = pcall(legacyIsSpellOverlayed, rankId)
+        if ok and not IsSecretValue(res) and res == true then return true end
+        if rankId ~= spellId then
+            local ok2, res2 = pcall(legacyIsSpellOverlayed, spellId)
+            if ok2 and not IsSecretValue(res2) and res2 == true then return true end
+        end
+    end
+    return false
+end
+
+function RG:IsTargetBossOrElite()
+    if not (UnitExists and UnitExists("target")) then return false end
+    if UnitClassification then
+        local ok, cls = pcall(UnitClassification, "target")
+        if ok and not IsSecretValue(cls) and (cls == "worldboss" or cls == "rareelite" or cls == "elite") then
+            return true
+        end
+    end
+    if UnitLevel then
+        local okL, lvl = pcall(UnitLevel, "target")
+        if okL and not IsSecretValue(lvl) and lvl == -1 then
+            return true
+        end
+    end
+    return false
+end
+
+local function UpdateTargetTTD()
+    if not IsTargetAliveEnemy() or not (UnitHealth and UnitHealthMax) then
+        ResetTTD()
+        return
+    end
+    local okH, hp = pcall(UnitHealth, "target")
+    local okM, mx = pcall(UnitHealthMax, "target")
+    if not okH or not okM or IsSecretValue(hp) or IsSecretValue(mx)
+        or type(hp) ~= "number" or type(mx) ~= "number" or mx <= 0
+    then
+        ttdEstimate = 999
+        return
+    end
+    if hp <= 0 then
+        ttdEstimate = 0
+        return
+    end
+    local uKey = GetSafeTargetKey() or "target"
+    local now = GetTime()
+    if uKey ~= ttdTargetKey or hp > ttdStartHp then
+        ttdTargetKey = uKey
+        ttdStartTime = now
+        ttdStartHp   = hp
+        ttdEstimate  = 999
+        return
+    end
+    local dt = now - ttdStartTime
+    local dropped = ttdStartHp - hp
+    if dt >= 1.5 and dropped > 0 then
+        local rawTtd = hp / (dropped / dt)
+        if ttdEstimate >= 900 then
+            ttdEstimate = rawTtd
+        else
+            ttdEstimate = (0.65 * ttdEstimate) + (0.35 * rawTtd)
+        end
+        if ttdEstimate > 999 then ttdEstimate = 999 end
+    end
+end
+
+function RG:GetTargetTTD()
+    return ttdEstimate
+end
+
 function RG:GetTargetCreatureType()
     if not (UnitExists and UnitExists("target") and UnitCreatureType) then return nil end
     local ok, cType = pcall(UnitCreatureType, "target")
@@ -344,8 +452,8 @@ function RG:IsTrackedAuraActive(spellId)
     local isPlayerScoped = IsPlayerScopedSpell(spellId)
     local normKey = NormalizeSpellName(GetSpellNameSafe(spellId))
 
-    -- 1+1 lookahead dry-run simulation
-    if simulatingNext and (spellId == simSpellId or (simSpellKey and normKey == simSpellKey)) then
+    -- 1+1 / 1+2 lookahead dry-run simulation
+    if MatchesSimulated(spellId, normKey) then
         if not isPlayerScoped then return true end
         local mod = RG.activeClass
         if (mod and mod.shortBuffs and mod.shortBuffs[spellId]) or (normKey and RG.shortBuffByName and RG.shortBuffByName[normKey]) then
@@ -390,10 +498,10 @@ end
 function RG:IsSpellOnCooldown(spellId, ignoreGcd)
     if type(spellId) ~= "number" then return true end
 
-    -- 1+1 lookahead dry-run simulation
+    -- 1+1 / 1+2 lookahead dry-run simulation
     if simulatingNext then
         local normKey = NormalizeSpellName(GetSpellNameSafe(spellId))
-        if (spellId == simSpellId or (simSpellKey and normKey == simSpellKey)) and GetBaseCooldownMsSafe(spellId) > 1500 then
+        if MatchesSimulated(spellId, normKey) and GetBaseCooldownMsSafe(spellId) > 1500 then
             return true
         end
     end
@@ -640,6 +748,9 @@ end
 
 local function AppendReadyTrinkets(list, cfg)
     if not GetInventoryItemID then return end
+    if cfg.bossOnlyCooldowns and (not RG:IsTargetBossOrElite()) and RG:GetTargetTTD() < 25 then
+        return
+    end
     for slot = 13, 14 do
         local ok, itemId = pcall(GetInventoryItemID, "player", slot)
         if ok and not IsSecretValue(itemId) and type(itemId) == "number" and itemId > 0 then
@@ -654,11 +765,12 @@ local function AppendReadyTrinkets(list, cfg)
     end
 end
 
-local function AppendReadyConsumables(list, classFile)
+local function AppendReadyConsumables(list, classFile, cfg)
     if not RG.buttonsByItemId or next(RG.buttonsByItemId) == nil then return end
     local hpPct = nil
     local manaPct = nil
     local energyVal = nil
+    local allowOffensive = (not cfg.bossOnlyCooldowns) or RG:IsTargetBossOrElite() or RG:GetTargetTTD() >= 25
     for itemId, btns in pairs(RG.buttonsByItemId) do
         local rule = CONSUMABLE_RULES[itemId]
         if rule and btns and #btns > 0 and not ListHasItem(list, itemId) then
@@ -678,15 +790,15 @@ local function AppendReadyConsumables(list, classFile)
                             hpPct = 100
                         end
                     end
-                    okCond = (hpPct < rule.threshold)
+                    okCond = (hpPct < (cfg.hpThreshold or rule.threshold))
                 elseif rule.kind == "mana" then
                     if manaPct == nil then manaPct = RG:GetPower("mana", true) end
-                    okCond = (manaPct < rule.threshold)
+                    okCond = (manaPct < (cfg.manaThreshold or rule.threshold))
                 elseif rule.kind == "energy" then
                     if energyVal == nil then energyVal = RG:GetPower("energy", false) end
                     okCond = (energyVal < rule.threshold)
                 elseif rule.kind == "combat" then
-                    okCond = true
+                    okCond = allowOffensive
                 end
                 if okCond and IsItemReady(itemId, nil) then
                     local spId = GetItemSpellIdSafe(itemId)
@@ -796,6 +908,11 @@ ctx.GlowInterrupt           = MakeCtxFn(function(spellId, enable) AddSecondary("
 ctx.CanInterrupt            = MakeCtxFn(function() return RG:IsTargetCastingInterruptible() end)
 ctx.IsTargetImmune          = MakeCtxFn(function(spellId) return RG:IsSpellImmuneOnTarget(spellId) end)
 ctx.CreatureType            = MakeCtxFn(function() return RG:GetTargetCreatureType() end)
+ctx.TimeToDie               = MakeCtxFn(function() return RG:GetTargetTTD() end)
+ctx.IsBossOrElite           = MakeCtxFn(function() return RG:IsTargetBossOrElite() end)
+ctx.IsProcced               = MakeCtxFn(function(spellId) return RG:IsSpellProcced(spellId) end)
+ctx.HpThreshold             = MakeCtxFn(function() return RG:EnsureDB().hpThreshold end)
+ctx.ManaThreshold           = MakeCtxFn(function() return RG:EnsureDB().manaThreshold end)
 ctx.GlowItem                = MakeCtxFn(function(itemId, enable)
     if simulatingNext then return end
     if enable == false or type(itemId) ~= "number" then return end
@@ -813,19 +930,22 @@ function RG:EvaluateRotation()
     if not cfg.enabled or (not customFn and not self.activeClass) then
         if self.ClearRotationGlows then self:ClearRotationGlows() end
         if self.ClearSecondaryGlows then self:ClearSecondaryGlows() end
-        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil) end
+        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil, nil) end
         return
     end
     if not ShouldEvaluateRotation() then
         if not IsTargetAliveEnemy() then
             if trackedExpiry["target"] then WipeTable(trackedExpiry["target"]) end
             if trackedStacks["target"] then WipeTable(trackedStacks["target"]) end
+            ResetTTD()
         end
         if self.ClearRotationGlows then self:ClearRotationGlows() end
         if self.ClearSecondaryGlows then self:ClearSecondaryGlows() end
-        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil) end
+        if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil, nil) end
         return
     end
+
+    UpdateTargetTTD()
 
     local activeFn = customFn or specFn
     if type(activeFn) ~= "function" then return end
@@ -841,20 +961,33 @@ function RG:EvaluateRotation()
         return
     end
 
-    -- Dry-run 1+1 lookahead for the HUD "NEXT" slot (zero side effects)
+    -- Dry-run 1+1 / 1+2 lookahead for the HUD queue (zero side effects)
     local primaryId = (type(nextSpellId) == "number") and nextSpellId or nil
     local secondSpellId = nil
-    if primaryId and cfg.hudEnabled and cfg.hudShowNext and not cfg.cdOnlyMode then
+    local thirdSpellId = nil
+    local qSize = cfg.hudQueueSize or 2
+    if primaryId and cfg.hudEnabled and not cfg.cdOnlyMode and qSize >= 2 then
         simulatingNext = true
-        simSpellId = primaryId
-        simSpellKey = NormalizeSpellName(GetSpellNameSafe(primaryId))
+        simCount = 1
+        simSpellIds[1] = primaryId
+        simSpellKeys[1] = NormalizeSpellName(GetSpellNameSafe(primaryId))
         local ok2, lookaheadId = pcall(activeFn, ctx)
-        simulatingNext = false
-        simSpellId = nil
-        simSpellKey = nil
         if ok2 and type(lookaheadId) == "number" then
             secondSpellId = lookaheadId
+            if qSize >= 3 then
+                simCount = 2
+                simSpellIds[2] = secondSpellId
+                simSpellKeys[2] = NormalizeSpellName(GetSpellNameSafe(secondSpellId))
+                local ok3, afterId = pcall(activeFn, ctx)
+                if ok3 and type(afterId) == "number" then
+                    thirdSpellId = afterId
+                end
+            end
         end
+        simulatingNext = false
+        simCount = 0
+        simSpellIds[1] = nil; simSpellIds[2] = nil
+        simSpellKeys[1] = nil; simSpellKeys[2] = nil
     end
 
     -- Automatic interrupt detection (target castbar)
@@ -879,12 +1012,12 @@ function RG:EvaluateRotation()
             AppendReadyTrinkets(pendingSecondary, cfg)
         end
         if cfg.showConsumables then
-            AppendReadyConsumables(pendingSecondary, cf)
+            AppendReadyConsumables(pendingSecondary, cf, cfg)
         end
     end
 
     if self.ApplyRotationGlows then
-        self:ApplyRotationGlows(primaryId, pendingSecondary, secondSpellId)
+        self:ApplyRotationGlows(primaryId, pendingSecondary, secondSpellId, thirdSpellId)
     end
 end
 
@@ -896,7 +1029,7 @@ function RG:StopRotationLoop()
     rotTicker = nil
     if self.ClearRotationGlows then self:ClearRotationGlows() end
     if self.ClearSecondaryGlows then self:ClearSecondaryGlows() end
-    if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil) end
+    if self.UpdateHudDisplay then self:UpdateHudDisplay(nil, nil, nil, nil) end
 end
 
 function RG:StartRotationLoop()
@@ -1031,10 +1164,12 @@ ceEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if trackedExpiry["target"] then WipeTable(trackedExpiry["target"]) end
         if trackedStacks["target"] then WipeTable(trackedStacks["target"]) end
         if immuneByTarget["target"] then WipeTable(immuneByTarget["target"]) end
+        ResetTTD()
         RG:EvaluateRotation()
     elseif event == "PLAYER_REGEN_ENABLED" then
         -- Prune stale expired entries so memory stays flat across long sessions
         WipeTable(immuneByTarget)
+        ResetTTD()
         local cutoff = GetTime() - 60
         for uKey, tbl in pairs(trackedExpiry) do
             local empty = true
@@ -1055,9 +1190,10 @@ ceEv:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         WipeTable(trackedExpiry)
         WipeTable(trackedStacks)
         WipeTable(immuneByTarget)
+        ResetTTD()
         RG:ClearRotationGlows()
         RG:ClearSecondaryGlows()
-        if RG.UpdateHudDisplay then RG:UpdateHudDisplay(nil, nil, nil) end
+        if RG.UpdateHudDisplay then RG:UpdateHudDisplay(nil, nil, nil, nil) end
     elseif event == "PLAYER_TOTEM_UPDATE" then
         if type(arg1) == "number" and not IsSecretValue(arg1) and type(legacyGetTotemInfo) == "function" then
             local ok, _, name = pcall(legacyGetTotemInfo, arg1)

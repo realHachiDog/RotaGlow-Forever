@@ -8,4 +8,10 @@
     <Binding name="ROTAGLOW_TOGGLE_CDONLY" category="ADDONS">
         RotaGlow_ToggleCDOnly()
     </Binding>
+    <Binding name="ROTAGLOW_CYCLE_MODE" category="ADDONS">
+        RotaGlow_CycleMode()
+    </Binding>
+    <Binding name="ROTAGLOW_TOGGLE_PAUSE" category="ADDONS">
+        RotaGlow_TogglePause()
+    </Binding>
 </Bindings>

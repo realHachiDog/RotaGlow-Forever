@@ -11,6 +11,7 @@ RG.version      = "0.1.0"
 RG.classModules = RG.classModules or {}
 RG.activeClass  = nil
 RG.activeSpec   = 1
+RG.paused       = false
 
 RG.VALID_STYLES = {
     circling  = true,
@@ -85,6 +86,10 @@ RG.DEFAULTS = {
     hudX               = 0,
     hudY               = -140,
     hudShowNext        = true,
+    hudQueueSize       = 2,
+    bossOnlyCooldowns  = false,
+    hpThreshold        = 35,
+    manaThreshold      = 25,
     smartImmuneSkip    = true,
     minimapShown       = true,
     minimapAngle       = 225,
@@ -295,7 +300,38 @@ function RG:EnsureDB()
     if db.hudEnabled == nil then db.hudEnabled = RG.DEFAULTS.hudEnabled end
     if db.hudLocked == nil then db.hudLocked = RG.DEFAULTS.hudLocked end
     if db.hudShowSecondary == nil then db.hudShowSecondary = RG.DEFAULTS.hudShowSecondary end
-    if db.hudShowNext == nil then db.hudShowNext = RG.DEFAULTS.hudShowNext end
+    if db.hudQueueSize == nil then
+        db.hudQueueSize = (db.hudShowNext == false) and 1 or 2
+    end
+    local hqs = tonumber(db.hudQueueSize)
+    if not hqs then
+        hqs = RG.DEFAULTS.hudQueueSize
+    else
+        hqs = math.floor(hqs + 0.5)
+        if hqs < 1 then hqs = 1 end
+        if hqs > 3 then hqs = 3 end
+    end
+    db.hudQueueSize = hqs
+    db.hudShowNext = (hqs >= 2)
+    if db.bossOnlyCooldowns == nil then db.bossOnlyCooldowns = RG.DEFAULTS.bossOnlyCooldowns end
+    local hpT = tonumber(db.hpThreshold)
+    if not hpT then
+        hpT = RG.DEFAULTS.hpThreshold
+    else
+        hpT = math.floor(hpT + 0.5)
+        if hpT < 10 then hpT = 10 end
+        if hpT > 80 then hpT = 80 end
+    end
+    db.hpThreshold = hpT
+    local mnT = tonumber(db.manaThreshold)
+    if not mnT then
+        mnT = RG.DEFAULTS.manaThreshold
+    else
+        mnT = math.floor(mnT + 0.5)
+        if mnT < 10 then mnT = 10 end
+        if mnT > 80 then mnT = 80 end
+    end
+    db.manaThreshold = mnT
     if db.smartImmuneSkip == nil then db.smartImmuneSkip = RG.DEFAULTS.smartImmuneSkip end
     if db.minimapShown == nil then db.minimapShown = RG.DEFAULTS.minimapShown end
     if db.versionCheck == nil then db.versionCheck = RG.DEFAULTS.versionCheck end
@@ -498,9 +534,49 @@ _G.BINDING_HEADER_ROTAGLOW       = "RotaGlow"
 _G.BINDING_NAME_ROTAGLOW_TOGGLE_ST      = "Toggle Force Single-Target"
 _G.BINDING_NAME_ROTAGLOW_TOGGLE_ENABLED = "Toggle RotaGlow On/Off"
 _G.BINDING_NAME_ROTAGLOW_TOGGLE_CDONLY  = "Toggle CD-Only Mode"
+_G.BINDING_NAME_ROTAGLOW_CYCLE_MODE     = "Cycle Mode (Auto / ST / AoE / CD-Only)"
+_G.BINDING_NAME_ROTAGLOW_TOGGLE_PAUSE   = "Pause / Resume RotaGlow"
 
 local function OnOffFlag(val)
     return val and "|cff38D975ON|r" or "|cffF56565OFF|r"
+end
+
+function _G.RotaGlow_CycleMode()
+    local cfg = RG:EnsureDB()
+    local label
+    if cfg.cdOnlyMode then
+        cfg.cdOnlyMode = false
+        cfg.forceSingleTarget = false
+        cfg.forceTargetCount = 0
+        label = "|cff38D975Auto|r"
+    elseif cfg.forceTargetCount >= 3 then
+        cfg.cdOnlyMode = true
+        cfg.forceSingleTarget = false
+        cfg.forceTargetCount = 0
+        label = "|cffFFFFFFCD-Only|r"
+    elseif cfg.forceSingleTarget then
+        cfg.cdOnlyMode = false
+        cfg.forceSingleTarget = false
+        cfg.forceTargetCount = 3
+        label = "|cffFFD933AoE (3+)|r"
+    else
+        cfg.cdOnlyMode = false
+        cfg.forceSingleTarget = true
+        cfg.forceTargetCount = 0
+        label = "|cff63B3EDSingle-Target (ST)|r"
+    end
+    if RG.EvaluateRotation then RG:EvaluateRotation() end
+    if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+    if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+    RG.Print("Mode: " .. label)
+end
+
+function _G.RotaGlow_TogglePause()
+    RG.paused = not RG.paused
+    if RG.EvaluateRotation then RG:EvaluateRotation() end
+    if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+    if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+    RG.Print("Rotation: " .. (RG.paused and "|cffF56565PAUSED|r" or "|cff38D975RESUMED|r"))
 end
 
 function _G.RotaGlow_ToggleForceST()
@@ -725,16 +801,88 @@ local function HandleSlash(msg)
             end
         elseif sub == "next" then
             if val == "on" or val == "off" then
-                cfg.hudShowNext = (val == "on")
+                cfg.hudQueueSize = (val == "on") and 2 or 1
             else
-                cfg.hudShowNext = not cfg.hudShowNext
+                cfg.hudQueueSize = (cfg.hudQueueSize >= 2) and 1 or 2
             end
+            cfg.hudShowNext = (cfg.hudQueueSize >= 2)
             if RG.RefreshHudLayout then RG:RefreshHudLayout() end
             if RG.EvaluateRotation then RG:EvaluateRotation() end
             if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
-            RG.Print("HUD Next Spell (1+1 Queue): " .. OnOffFlag(cfg.hudShowNext))
+            RG.Print("HUD Queue Size: |cff38D975" .. tostring(cfg.hudQueueSize) .. "|r")
+        elseif sub == "queue" then
+            local q = tonumber(val)
+            if q and q >= 1 and q <= 3 then
+                cfg.hudQueueSize = math.floor(q + 0.5)
+                cfg.hudShowNext = (cfg.hudQueueSize >= 2)
+                if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+                if RG.EvaluateRotation then RG:EvaluateRotation() end
+                if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+                RG.Print("HUD Queue Size set to: |cff38D975" .. tostring(cfg.hudQueueSize) .. "|r")
+            else
+                RG.Print("Usage: /rg hud queue <1|2|3> (current: " .. tostring(cfg.hudQueueSize) .. ")")
+            end
         else
-            RG.Print("Usage: /rg hud on|off|lock|unlock|next|reset|size <32-96>")
+            RG.Print("Usage: /rg hud on|off|lock|unlock|next|queue <1-3>|reset|size <32-96>")
+        end
+    elseif cmd == "pause" then
+        _G.RotaGlow_TogglePause()
+    elseif cmd == "mode" then
+        if arg == "auto" then
+            cfg.cdOnlyMode = false; cfg.forceSingleTarget = false; cfg.forceTargetCount = 0
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("Mode: |cff38D975Auto|r")
+        elseif arg == "st" then
+            cfg.cdOnlyMode = false; cfg.forceSingleTarget = true; cfg.forceTargetCount = 0
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("Mode: |cff63B3EDSingle-Target (ST)|r")
+        elseif arg == "aoe" then
+            cfg.cdOnlyMode = false; cfg.forceSingleTarget = false; cfg.forceTargetCount = 3
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("Mode: |cffFFD933AoE (3+)|r")
+        elseif arg == "cdonly" or arg == "cd" then
+            cfg.cdOnlyMode = true; cfg.forceSingleTarget = false; cfg.forceTargetCount = 0
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("Mode: |cffFFFFFFCD-Only|r")
+        else
+            _G.RotaGlow_CycleMode()
+        end
+    elseif cmd == "bosscd" then
+        if arg == "on" or arg == "off" then
+            cfg.bossOnlyCooldowns = (arg == "on")
+        else
+            cfg.bossOnlyCooldowns = not cfg.bossOnlyCooldowns
+        end
+        if RG.EvaluateRotation then RG:EvaluateRotation() end
+        if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+        RG.Print("Boss/Elite-Only Cooldowns & Trinkets: " .. OnOffFlag(cfg.bossOnlyCooldowns))
+    elseif cmd == "hp" then
+        local pct = tonumber(arg)
+        if pct and pct >= 10 and pct <= 80 then
+            cfg.hpThreshold = math.floor(pct + 0.5)
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("HP threshold set to: |cff38D975" .. cfg.hpThreshold .. "%|r")
+        else
+            RG.Print("Usage: /rg hp <10-80> (current: " .. tostring(cfg.hpThreshold) .. "%)")
+        end
+    elseif cmd == "mana" then
+        local pct = tonumber(arg)
+        if pct and pct >= 10 and pct <= 80 then
+            cfg.manaThreshold = math.floor(pct + 0.5)
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            if RG.RefreshOptionsPanel then RG:RefreshOptionsPanel() end
+            RG.Print("Mana threshold set to: |cff38D975" .. cfg.manaThreshold .. "%|r")
+        else
+            RG.Print("Usage: /rg mana <10-80> (current: " .. tostring(cfg.manaThreshold) .. "%)")
         end
     elseif cmd == "immune" then
         if arg == "on" or arg == "off" then
@@ -864,7 +1012,8 @@ local function HandleSlash(msg)
         local btnCnt = RG.knownActionButtons and #RG.knownActionButtons or 0
         local plateCnt = RG.GetEnemyPlateCount and RG:GetEnemyPlateCount() or 0
         local tgtOverride = cfg.forceSingleTarget and "ST" or (cfg.forceTargetCount > 0 and tostring(cfg.forceTargetCount) or "auto")
-        RG.Print(string.format("Debug v%s: class=%s spec=%d(%s) module=%s buttons=%d enemyPlates=%d targets=%s hud=%s cdOnly=%s", RG.version, cf, specIdx, specName, modState, btnCnt, plateCnt, tgtOverride, tostring(cfg.hudEnabled), tostring(cfg.cdOnlyMode)))
+        local ttdVal = RG.GetTargetTTD and RG:GetTargetTTD() or 999
+        RG.Print(string.format("Debug v%s: class=%s spec=%d(%s) module=%s buttons=%d enemyPlates=%d targets=%s hud=%s queue=%d cdOnly=%s bossCD=%s paused=%s ttd=%.1fs", RG.version, cf, specIdx, specName, modState, btnCnt, plateCnt, tgtOverride, tostring(cfg.hudEnabled), cfg.hudQueueSize, tostring(cfg.cdOnlyMode), tostring(cfg.bossOnlyCooldowns), tostring(RG.paused), ttdVal))
         if RG.DebugCombat then RG:DebugCombat() end
     else
         local cf = RG.GetPlayerClassFile() or "?"
@@ -873,7 +1022,7 @@ local function HandleSlash(msg)
         local customTag = isCustom and " |cffFFD933[Custom]|r" or ""
         local modTxt = RG.activeClass and ("|cff38D975" .. cf .. "/" .. specName .. "|r" .. customTag) or ("|cffF56565no module (" .. cf .. ")|r" .. customTag)
         RG.Print(string.format("v%s | %s | Module: %s | Style: %s | Color: %s | Scale: %.2fx | Tick: %.2fs", RG.version, OnOffFlag(cfg.enabled), modTxt, cfg.style, cfg.colorMode, cfg.scale, cfg.interval))
-        RG.Print("Commands: /rg on|off | style <name> | color smart|class | scale | interval | st | targets | hud | barglow | cdonly | combat | cooldowns | defensives | interrupts | trinkets | consumables | immune | minimap | version | tooltip | buffs | weapon | range | target | custom | preview | debug | options")
+        RG.Print("Commands: /rg on|off | pause | mode | bosscd | hp | mana | style | color | scale | interval | st | targets | hud | barglow | cdonly | combat | cooldowns | defensives | interrupts | trinkets | consumables | immune | minimap | version | tooltip | buffs | weapon | range | target | custom | preview | debug | options")
     end
 end
 

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Clean-Room Tactical Intelligence & Forever `16001` Spell ID Audit (Zero External Libraries, All Rights Reserved):**
+  - **Time-To-Die (TTD) & Boss/Elite Detection (`Core\CombatEngine.lua`):** Smoothed target TTD estimator (`ctx.TimeToDie()`, `ctx.IsBossOrElite()`) prevents wasting long DoTs, curses, CDs, and trinkets on short-lived quest/trash mobs without needing separate leveling rotations.
+  - **Boss/Elite-Only CDs & Trinkets (`bosscd`):** Optional toggle to reserve offensive cooldowns, trinkets, and offensive potions for Boss/Elite targets or fights with TTD ≥ 25s.
+  - **Mode Cycle & Pause Keybinds (`Bindings.xml`, `Core\MinimapButton.lua`):** One-key cycling (`Auto → ST → AoE (3+) → CD-Only`) plus instant `Pause / Resume` toggle (`/rg mode`, `/rg pause`, Minimap Quick Menu).
+  - **Configurable 1 / 1+1 / 1+2 HUD Queue (`Core\HudFrame.lua`):** Slider (`1–3` icons) showing `Main → NEXT → +2` via zero-side-effect dry-run simulation (`/rg hud queue <1|2|3>`).
+  - **Custom HP% & Mana% Thresholds:** Sliders (`10–80%`) controlling Healing Potion / Healthstone / Mana Potion / Life Tap / Evocation / Innervate alerts (`/rg hp <10-80>`, `/rg mana <10-80>`).
+  - **All 9 Class Modules Audited (`RotaGlow_*\*.lua`):** Added `ctx.IsProcced(spellId)` + Execute (`<=20%` HP) priorities, TTD guards, `Copyright (c) 2026 Hachi (realHachiDog). All Rights Reserved.` headers, and factual WoW: Forever `16001` Spell IDs (Warlock Shadow Trance/Decimation/Wrack/Bane of Havoc, Warrior Victorious/Overpower Ready/Slam, Mage Missile Barrage/Frost Blast, Hunter Viper/Trueshot/Sniper Shot, Paladin Seal & Echo IDs, Rogue Forever Shank/Death Mark, Shaman Rage of the Farseer, Druid Berserk/Lacerate/Ferocious Bite/Feral Charge Interrupt).
+  - Updated all 4 official-client localization files (`enUS`, `deDE`, `frFR`, `esES`) at exact 1:1 key parity.
 - **Quality-of-Life & Ecosystem Expansion (Zero External Libraries, All Rights Reserved):**
   - **HUD 1+1 "Next Up" Lookahead (`Core\CombatEngine.lua`, `Core\HudFrame.lua`):** Zero-side-effect dry-run pass displays the follow-up spell next to the main HUD icon (`/rg hud next on|off`).
   - **Smart Immune Skip (`Core\CombatEngine.lua`):** Skips bleed/poison spells against Mechanical targets and reactively skips any spell that returns `IMMUNE` (`UI_ERROR_MESSAGE` + secret-safe `COMBAT_LOG_EVENT_UNFILTERED`) for the rest of combat (`/rg immune on|off`, `ctx.IsTargetImmune()`, `ctx.CreatureType()`).

@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Hachi (realHachiDog). All Rights Reserved.
 -- RotaGlow_Rogue - LoadOnDemand Rogue module (WoW: Forever 16001)
 
 local RG = _G.RotaGlow
@@ -12,10 +13,11 @@ local ROGUE = {
     },
     durations = {
         [5171]    = 21, -- Slice and Dice
-        [1310703] = 6,  -- Venom
+        [1310703] = 6,  -- Venom (Forever)
         [1943]    = 16, -- Rupture
         [703]     = 18, -- Garrote
         [13750]   = 15, -- Adrenaline Rush
+        [1325758] = 10, -- Death Mark (Forever)
     },
     dots = {
         [1310703] = true,
@@ -23,12 +25,14 @@ local ROGUE = {
         [703]     = true,
     },
     shortBuffs = {
-        [5171]  = 21,
-        [13750] = 15,
+        [5171]    = 21,
+        [13750]   = 15,
+        [1325758] = 10,
     },
     playerScoped = {
-        [5171]  = true,
-        [13750] = true,
+        [5171]    = true,
+        [13750]   = true,
+        [1325758] = true,
     },
     specs = {},
 }
@@ -50,15 +54,19 @@ local function EvaluateRogue(ctx, spec)
     elseif spec == 2 and not ctx.IsSpellOnCooldown(13750, true) then
         ctx.GlowCooldown(13750, true) -- Adrenaline Rush
     end
+    if ctx.HasSpell(1325758) and not ctx.IsSpellOnCooldown(1325758, true) then
+        ctx.GlowCooldown(1325758, true) -- Death Mark (Forever)
+    end
 
     if cp >= 1 and not ctx.IsTrackedAuraActive(5171) and not ctx.IsSpellOnCooldown(5171, true) then
         return 5171 -- Slice and Dice
     end
-    if not ctx.IsTrackedAuraActive(1310703) and (spec ~= 3 or cp <= 3) and not ctx.IsSpellOnCooldown(1329549, true) then
-        return 1329549 -- Shank (Venom)
+    if not ctx.IsTrackedAuraActive(1310703) and (spec ~= 3 or cp <= 3) then
+        if ctx.HasSpell(1329283) and not ctx.IsSpellOnCooldown(1329283, true) then return 1329283 end -- Shank (Forever)
+        if not ctx.IsSpellOnCooldown(1329549, true) then return 1329549 end                           -- Shank (alt)
     end
     if cp >= 4 then
-        if spec == 3 and not ctx.IsTrackedAuraActive(1943) and not ctx.IsSpellOnCooldown(1943, true) then
+        if spec == 3 and (ctx.IsBossOrElite() or ctx.TimeToDie() >= 10) and not ctx.IsTrackedAuraActive(1943) and not ctx.IsSpellOnCooldown(1943, true) then
             return 1943 -- Rupture
         end
         if not ctx.IsSpellOnCooldown(2098, true) then return 2098 end -- Eviscerate

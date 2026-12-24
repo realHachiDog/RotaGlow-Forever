@@ -247,6 +247,12 @@ function RG:RefreshOptionsPanel()
     end
     if optionsPanel.hudSizeSlider then optionsPanel.hudSizeSlider:SetValue(cfg.hudSize or 54) end
     if optionsPanel.hudSizeVal then optionsPanel.hudSizeVal:SetText(tostring(cfg.hudSize or 54) .. "px") end
+    if optionsPanel.hudQueueSlider then optionsPanel.hudQueueSlider:SetValue(cfg.hudQueueSize or 2) end
+    if optionsPanel.hudQueueVal then optionsPanel.hudQueueVal:SetText(tostring(cfg.hudQueueSize or 2)) end
+    if optionsPanel.hpThreshSlider then optionsPanel.hpThreshSlider:SetValue(cfg.hpThreshold or 35) end
+    if optionsPanel.hpThreshVal then optionsPanel.hpThreshVal:SetText(tostring(cfg.hpThreshold or 35) .. "%") end
+    if optionsPanel.manaThreshSlider then optionsPanel.manaThreshSlider:SetValue(cfg.manaThreshold or 25) end
+    if optionsPanel.manaThreshVal then optionsPanel.manaThreshVal:SetText(tostring(cfg.manaThreshold or 25) .. "%") end
 
     updatingUI = false
     RefreshEmbeddedPreview()
@@ -393,64 +399,74 @@ function RG:RegisterOptionsPanel()
             RG:RefreshOptionsPanel()
         end),
 
-        -- Tab 2: Combat & Secondary Glows (2 cols x 5 rows)
-        combatOnly = CreateCheckbox(tab2, 14, -24, L("OPT_COMBAT_ONLY", "Combat-Only Mode"), 195, function(v)
+        -- Tab 2: Combat & Secondary Glows (2 cols x 6 compact rows)
+        combatOnly = CreateCheckbox(tab2, 14, -22, L("OPT_COMBAT_ONLY", "Combat-Only Mode"), 195, function(v)
             RG:EnsureDB().combatOnly = v
             if RG.EvaluateRotation then RG:EvaluateRotation() end
             RG:RefreshOptionsPanel()
         end),
-        enemyTargetOnly = CreateCheckbox(tab2, 286, -24, L("OPT_ENEMY_TARGET_ONLY", "Only Show With Enemy Target"), 225, function(v)
+        enemyTargetOnly = CreateCheckbox(tab2, 286, -22, L("OPT_ENEMY_TARGET_ONLY", "Only Show With Enemy Target"), 225, function(v)
             RG:EnsureDB().enemyTargetOnly = v
             if RG.EvaluateRotation then RG:EvaluateRotation() end
             RG:RefreshOptionsPanel()
         end),
-        cdOnlyMode = CreateCheckbox(tab2, 14, -48, L("OPT_CD_ONLY", "CD-Only Mode (Hide Main Rota)"), 225, function(v)
+        cdOnlyMode = CreateCheckbox(tab2, 14, -44, L("OPT_CD_ONLY", "CD-Only Mode (Hide Main Rota)"), 225, function(v)
             RG:EnsureDB().cdOnlyMode = v
             if RG.EvaluateRotation then RG:EvaluateRotation() end
             if RG.RefreshHudLayout then RG:RefreshHudLayout() end
             RG:RefreshOptionsPanel()
         end),
-        showCooldowns = CreateCheckbox(tab2, 286, -48, L("OPT_SHOW_COOLDOWNS", "Offensive Cooldown Glows"), 220, function(v)
+        bossOnlyCooldowns = CreateCheckbox(tab2, 286, -44, L("OPT_BOSS_CD", "Boss/Elite-Only CDs & Trinkets"), 230, function(v)
+            RG:EnsureDB().bossOnlyCooldowns = v
+            if RG.EvaluateRotation then RG:EvaluateRotation() end
+            RG:RefreshOptionsPanel()
+        end),
+        showCooldowns = CreateCheckbox(tab2, 14, -66, L("OPT_SHOW_COOLDOWNS", "Offensive Cooldown Glows"), 220, function(v)
             local cfg = RG:EnsureDB()
             cfg.showCooldowns = v
             cfg.showSecondary = (cfg.showCooldowns or cfg.showDefensives) and true or false
             if RG.EvaluateRotation then RG:EvaluateRotation() end
             RG:RefreshOptionsPanel()
         end),
-        showDefensives = CreateCheckbox(tab2, 14, -72, L("OPT_SHOW_DEFENSIVES", "Defensive Glows"), 195, function(v)
+        showDefensives = CreateCheckbox(tab2, 286, -66, L("OPT_SHOW_DEFENSIVES", "Defensive Glows"), 195, function(v)
             local cfg = RG:EnsureDB()
             cfg.showDefensives = v
             cfg.showSecondary = (cfg.showCooldowns or cfg.showDefensives) and true or false
             if RG.EvaluateRotation then RG:EvaluateRotation() end
             RG:RefreshOptionsPanel()
         end),
-        showInterrupts = CreateCheckbox(tab2, 286, -72, L("OPT_SHOW_INTERRUPTS", "Auto-Interrupt Highlights"), 220, function(v)
+        showInterrupts = CreateCheckbox(tab2, 14, -88, L("OPT_SHOW_INTERRUPTS", "Auto-Interrupt Highlights"), 220, function(v)
             RG:EnsureDB().showInterrupts = v
             if RG.EvaluateRotation then RG:EvaluateRotation() end
             RG:RefreshOptionsPanel()
         end),
-        showTrinkets = CreateCheckbox(tab2, 14, -96, L("OPT_SHOW_TRINKETS", "On-Use Trinkets (Slots 13/14)"), 225, function(v)
+        showTrinkets = CreateCheckbox(tab2, 286, -88, L("OPT_SHOW_TRINKETS", "On-Use Trinkets (Slots 13/14)"), 225, function(v)
             RG:EnsureDB().showTrinkets = v
             if RG.EvaluateRotation then RG:EvaluateRotation() end
             RG:RefreshOptionsPanel()
         end),
-        showConsumables = CreateCheckbox(tab2, 286, -96, L("OPT_SHOW_CONSUMABLES", "Combat Consumables (Potions)"), 225, function(v)
+        showConsumables = CreateCheckbox(tab2, 14, -110, L("OPT_SHOW_CONSUMABLES", "Combat Consumables (Potions)"), 225, function(v)
             RG:EnsureDB().showConsumables = v
             if RG.EvaluateRotation then RG:EvaluateRotation() end
             RG:RefreshOptionsPanel()
         end),
-        smartImmuneSkip = CreateCheckbox(tab2, 14, -120, L("OPT_IMMUNE_SKIP", "Smart Immune Skip"), 220, function(v)
+        smartImmuneSkip = CreateCheckbox(tab2, 286, -110, L("OPT_IMMUNE_SKIP", "Smart Immune Skip"), 220, function(v)
             RG:EnsureDB().smartImmuneSkip = v
             if RG.EvaluateRotation then RG:EvaluateRotation() end
             RG:RefreshOptionsPanel()
         end),
-        versionCheck = CreateCheckbox(tab2, 286, -120, L("OPT_VERSION_CHECK", "Version Update Alerts"), 220, function(v)
+        versionCheck = CreateCheckbox(tab2, 14, -132, L("OPT_VERSION_CHECK", "Version Update Alerts"), 220, function(v)
             RG:EnsureDB().versionCheck = v
             RG:RefreshOptionsPanel()
         end),
+        minimapShown = CreateCheckbox(tab2, 286, -132, L("OPT_MINIMAP_SHOW", "Show Minimap Button"), 220, function(v)
+            RG:EnsureDB().minimapShown = v
+            if RG.RefreshMinimapButton then RG:RefreshMinimapButton() end
+            RG:RefreshOptionsPanel()
+        end),
 
-        -- Tab 2: Target & AoE Override
-        forceSingleTarget = CreateCheckbox(tab2, 14, -182, L("OPT_FORCE_ST", "Force Single-Target (No AoE)"), 225, function(v)
+        -- Tab 2: Target Override & Thresholds
+        forceSingleTarget = CreateCheckbox(tab2, 14, -186, L("OPT_FORCE_ST", "Force Single-Target (No AoE)"), 225, function(v)
             local cfg = RG:EnsureDB()
             cfg.forceSingleTarget = v
             if v and cfg.forceTargetCount > 0 then cfg.forceTargetCount = 0 end
@@ -459,33 +475,22 @@ function RG:RegisterOptionsPanel()
             RG:RefreshOptionsPanel()
         end),
 
-        -- Tab 2: Floating Spell HUD & Minimap
-        hudEnabled = CreateCheckbox(tab2, 14, -266, L("OPT_HUD_ENABLE", "Enable Floating Spell HUD"), 220, function(v)
+        -- Tab 2: Floating Spell HUD
+        hudEnabled = CreateCheckbox(tab2, 14, -296, L("OPT_HUD_ENABLE", "Enable Floating Spell HUD"), 220, function(v)
             RG:EnsureDB().hudEnabled = v
             if RG.RefreshHudLayout then RG:RefreshHudLayout() end
             if RG.EvaluateRotation then RG:EvaluateRotation() end
             RG:RefreshOptionsPanel()
         end),
-        hudLocked = CreateCheckbox(tab2, 286, -266, L("OPT_HUD_LOCK", "Lock HUD Position (Click-Through)"), 230, function(v)
+        hudLocked = CreateCheckbox(tab2, 286, -296, L("OPT_HUD_LOCK", "Lock HUD Position (Click-Through)"), 230, function(v)
             RG:EnsureDB().hudLocked = v
             if RG.RefreshHudLayout then RG:RefreshHudLayout() end
             RG:RefreshOptionsPanel()
         end),
-        hudShowNext = CreateCheckbox(tab2, 14, -290, L("OPT_HUD_SHOW_NEXT", "Show Next Spell (1+1 Queue)"), 225, function(v)
-            RG:EnsureDB().hudShowNext = v
-            if RG.RefreshHudLayout then RG:RefreshHudLayout() end
-            if RG.EvaluateRotation then RG:EvaluateRotation() end
-            RG:RefreshOptionsPanel()
-        end),
-        hudShowSecondary = CreateCheckbox(tab2, 286, -290, L("OPT_HUD_SHOW_SEC", "Show Side Secondary Icons"), 225, function(v)
+        hudShowSecondary = CreateCheckbox(tab2, 14, -318, L("OPT_HUD_SHOW_SEC", "Show Side Secondary Icons"), 225, function(v)
             RG:EnsureDB().hudShowSecondary = v
             if RG.RefreshHudLayout then RG:RefreshHudLayout() end
             if RG.EvaluateRotation then RG:EvaluateRotation() end
-            RG:RefreshOptionsPanel()
-        end),
-        minimapShown = CreateCheckbox(tab2, 14, -314, L("OPT_MINIMAP_SHOW", "Show Minimap Button"), 220, function(v)
-            RG:EnsureDB().minimapShown = v
-            if RG.RefreshMinimapButton then RG:RefreshMinimapButton() end
             RG:RefreshOptionsPanel()
         end),
     }
@@ -622,15 +627,15 @@ function RG:RegisterOptionsPanel()
     secHdr:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -4); secHdr:SetText("|cffE5B842" .. L("OPT_SEC_COMBAT", "Combat & Secondary Glows") .. "|r")
 
     local d2a = tab2:CreateTexture(nil, "ARTWORK")
-    d2a:SetHeight(1); d2a:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -150); d2a:SetPoint("TOPRIGHT", tab2, "TOPRIGHT", -16, -150)
+    d2a:SetHeight(1); d2a:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -158); d2a:SetPoint("TOPRIGHT", tab2, "TOPRIGHT", -16, -158)
     d2a:SetColorTexture(0.28, 0.33, 0.42, 0.65)
 
     local tgtHdr = tab2:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    tgtHdr:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -160); tgtHdr:SetText("|cffE5B842" .. L("OPT_SEC_TARGET", "Target & AoE Override") .. "|r")
+    tgtHdr:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -168); tgtHdr:SetText("|cffE5B842" .. L("OPT_SEC_TARGET_THRESH", "Target Override & Thresholds") .. "|r")
 
     local tcLbl = tab2:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    tcLbl:SetPoint("TOPLEFT", tab2, "TOPLEFT", 288, -180); tcLbl:SetText(L("OPT_FORCE_TARGETS", "Force Target Count (0 = Auto)"))
-    local slTc = CreateStyledSlider(tab2, 288, -196, 175, 0, 10, 1)
+    tcLbl:SetPoint("TOPLEFT", tab2, "TOPLEFT", 288, -184); tcLbl:SetText(L("OPT_FORCE_TARGETS", "Force Target Count (0 = Auto)"))
+    local slTc = CreateStyledSlider(tab2, 288, -200, 175, 0, 10, 1)
     local tcVal = tab2:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     tcVal:SetPoint("LEFT", slTc, "RIGHT", 10, 0)
     slTc:SetScript("OnValueChanged", function(_, value)
@@ -650,20 +655,73 @@ function RG:RegisterOptionsPanel()
     end)
     panel.targetCountSlider = slTc; panel.targetCountVal = tcVal
 
+    local hpLbl = tab2:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    hpLbl:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -214); hpLbl:SetText(L("OPT_HP_THRESHOLD", "Heal / Pot HP% Threshold"))
+    local slHp = CreateStyledSlider(tab2, 16, -230, 175, 10, 80, 5)
+    local hpVal = tab2:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    hpVal:SetPoint("LEFT", slHp, "RIGHT", 10, 0)
+    slHp:SetScript("OnValueChanged", function(_, value)
+        local v = math.max(10, math.min(80, math.floor(value / 5 + 0.5) * 5))
+        hpVal:SetText(tostring(v) .. "%")
+        if updatingUI then return end
+        RG:EnsureDB().hpThreshold = v
+        if RG.EvaluateRotation then RG:EvaluateRotation() end
+    end)
+    panel.hpThreshSlider = slHp; panel.hpThreshVal = hpVal
+
+    local mnLbl = tab2:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    mnLbl:SetPoint("TOPLEFT", tab2, "TOPLEFT", 288, -214); mnLbl:SetText(L("OPT_MANA_THRESHOLD", "Mana / Tap% Threshold"))
+    local slMn = CreateStyledSlider(tab2, 288, -230, 175, 10, 80, 5)
+    local mnVal = tab2:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    mnVal:SetPoint("LEFT", slMn, "RIGHT", 10, 0)
+    slMn:SetScript("OnValueChanged", function(_, value)
+        local v = math.max(10, math.min(80, math.floor(value / 5 + 0.5) * 5))
+        mnVal:SetText(tostring(v) .. "%")
+        if updatingUI then return end
+        RG:EnsureDB().manaThreshold = v
+        if RG.EvaluateRotation then RG:EvaluateRotation() end
+    end)
+    panel.manaThreshSlider = slMn; panel.manaThreshVal = mnVal
+
     local kbHint = tab2:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    kbHint:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -216)
-    kbHint:SetText("|cff94A3B8" .. L("OPT_KEYBIND_TIP", "Tip: Bind quick toggles in ESC -> Key Bindings -> RotaGlow (ST / On-Off / CD-Only).") .. "|r")
+    kbHint:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -248)
+    kbHint:SetText("|cff94A3B8" .. L("OPT_KEYBIND_TIP", "Tip: Bind quick toggles in ESC -> Key Bindings -> RotaGlow (ST / Mode / Pause / CD-Only).") .. "|r")
 
     local d2b = tab2:CreateTexture(nil, "ARTWORK")
-    d2b:SetHeight(1); d2b:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -236); d2b:SetPoint("TOPRIGHT", tab2, "TOPRIGHT", -16, -236)
+    d2b:SetHeight(1); d2b:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -266); d2b:SetPoint("TOPRIGHT", tab2, "TOPRIGHT", -16, -266)
     d2b:SetColorTexture(0.28, 0.33, 0.42, 0.65)
 
     local hudHdr = tab2:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    hudHdr:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -246); hudHdr:SetText("|cffE5B842" .. L("OPT_SEC_HUD", "Floating Spell HUD & Minimap") .. "|r")
+    hudHdr:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -276); hudHdr:SetText("|cffE5B842" .. L("OPT_SEC_HUD", "Floating Spell HUD & Minimap") .. "|r")
+
+    local resetHudBtn = CreateFrame("Button", nil, tab2, "UIPanelButtonTemplate")
+    resetHudBtn:SetSize(165, 22); resetHudBtn:SetPoint("TOPLEFT", tab2, "TOPLEFT", 288, -318)
+    resetHudBtn:SetText(L("OPT_HUD_RESET", "Reset HUD Position"))
+    resetHudBtn:SetScript("OnClick", function()
+        if RG.ResetHudPosition then RG:ResetHudPosition() end
+        RG.Print("Floating Spell HUD position reset.")
+    end)
+
+    local hqLbl = tab2:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    hqLbl:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -346); hqLbl:SetText(L("OPT_HUD_QUEUE", "HUD Queue Size (1–3 icons)"))
+    local slHq = CreateStyledSlider(tab2, 16, -362, 175, 1, 3, 1)
+    local hqVal = tab2:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    hqVal:SetPoint("LEFT", slHq, "RIGHT", 10, 0)
+    slHq:SetScript("OnValueChanged", function(_, value)
+        local v = math.max(1, math.min(3, math.floor(value + 0.5)))
+        hqVal:SetText(tostring(v))
+        if updatingUI then return end
+        local cfg = RG:EnsureDB()
+        cfg.hudQueueSize = v
+        cfg.hudShowNext = (v >= 2)
+        if RG.RefreshHudLayout then RG:RefreshHudLayout() end
+        if RG.EvaluateRotation then RG:EvaluateRotation() end
+    end)
+    panel.hudQueueSlider = slHq; panel.hudQueueVal = hqVal
 
     local hsLbl = tab2:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    hsLbl:SetPoint("TOPLEFT", tab2, "TOPLEFT", 288, -316); hsLbl:SetText(L("OPT_HUD_SIZE", "HUD Icon Size (px)"))
-    local slHs = CreateStyledSlider(tab2, 288, -334, 175, 32, 96, 2)
+    hsLbl:SetPoint("TOPLEFT", tab2, "TOPLEFT", 288, -346); hsLbl:SetText(L("OPT_HUD_SIZE", "HUD Icon Size (px)"))
+    local slHs = CreateStyledSlider(tab2, 288, -362, 175, 32, 96, 2)
     local hsVal = tab2:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     hsVal:SetPoint("LEFT", slHs, "RIGHT", 10, 0)
     slHs:SetScript("OnValueChanged", function(_, value)
@@ -674,14 +732,6 @@ function RG:RegisterOptionsPanel()
         if RG.RefreshHudLayout then RG:RefreshHudLayout() end
     end)
     panel.hudSizeSlider = slHs; panel.hudSizeVal = hsVal
-
-    local resetHudBtn = CreateFrame("Button", nil, tab2, "UIPanelButtonTemplate")
-    resetHudBtn:SetSize(165, 24); resetHudBtn:SetPoint("TOPLEFT", tab2, "TOPLEFT", 16, -346)
-    resetHudBtn:SetText(L("OPT_HUD_RESET", "Reset HUD Position"))
-    resetHudBtn:SetScript("OnClick", function()
-        if RG.ResetHudPosition then RG:ResetHudPosition() end
-        RG.Print("Floating Spell HUD position reset.")
-    end)
 
     -- Always-visible bottom action buttons
     local resetBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
